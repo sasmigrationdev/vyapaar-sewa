@@ -10,7 +10,10 @@ export const useAutoRejectExpiredBreaks = (userId: string) => {
   const { data: breakRequests, refetch } = useMyBreakRequests(userId, undefined, {
     refetchInterval: 30000, // Check every 30 seconds for expired breaks
   });
-  const rejectMutation = useRejectBreakRequest(userId, {
+  // Destructure the stable `mutate` fn (and `isPending`). Depending on the
+  // whole mutation object would re-run the effect below on every render,
+  // because its identity changes each time the mutation lifecycle flips.
+  const { mutate: rejectBreak, isPending } = useRejectBreakRequest(userId, {
     onSuccess: () => {
       // Refetch after successful rejection to update the list
       refetch();
@@ -47,14 +50,14 @@ export const useAutoRejectExpiredBreaks = (userId: string) => {
       processedRequestsRef.current.add(req.id);
 
       // Reject with automatic system note
-      rejectMutation.mutate({
+      rejectBreak({
         breakRequestId: req.id,
         reviewerNotes: 'Automatically rejected: Break request expired (not approved before start time)',
       });
     });
-  }, [breakRequests, rejectMutation]);
+  }, [breakRequests, rejectBreak]);
 
   return {
-    isProcessing: rejectMutation.isPending,
+    isProcessing: isPending,
   };
 };

@@ -79,7 +79,7 @@ export default function EmployeeSalaryCard({
   const statusConfig = getStatusConfig();
 
   return (
-    <Animated.View entering={FadeInDown.delay(50 + index * 30).springify()}>
+    <Animated.View entering={FadeInDown.delay(50 + Math.min(index, 10) * 30).springify()}>
       <TouchableOpacity
         style={styles.card}
         onPress={onPress}

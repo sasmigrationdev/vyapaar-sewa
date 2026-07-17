@@ -79,7 +79,7 @@ const SlipCard = ({
 
   return (
     <Animated.View
-      entering={FadeInRight.delay(index * 80).springify()}
+      entering={FadeInRight.delay(Math.min(index, 10) * 80).springify()}
       layout={Layout.springify()}
       style={[styles.monthCard, cardStyle]}
     >

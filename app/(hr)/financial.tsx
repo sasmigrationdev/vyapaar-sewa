@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, StatusBar, RefreshControl, TextInput } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, StatusBar, RefreshControl, TextInput } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useAlert } from '@/hooks/useAlert';
 import { Text } from '@/components/ui/Text';
@@ -297,8 +297,21 @@ export default function FinancialScreen() {
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
 
-      <ScrollView
+      <FlatList
         style={styles.scrollView}
+        data={filteredTransactions}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item, index }) => (
+          <Animated.View
+            entering={FadeInDown.delay(300 + Math.min(index, 10) * 30).springify()}
+            style={styles.transactionRow}
+          >
+            <TransactionCard
+              transaction={item}
+              onPress={() => handleTransactionPress(item)}
+            />
+          </Animated.View>
+        )}
         contentContainerStyle={{ paddingTop: insets.top, paddingBottom: 160 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -309,7 +322,37 @@ export default function FinancialScreen() {
             tintColor={Colors.primaryLight}
           />
         }
-      >
+        removeClippedSubviews
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        ListEmptyComponent={
+          loadingTransactions ? (
+            <View style={styles.sectionBody}>
+              <View style={styles.loadingCard}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+              </View>
+            </View>
+          ) : (
+            <View style={styles.sectionBody}>
+              <View style={styles.emptyState}>
+                <MaterialCommunityIcons name="receipt-text-outline" size={48} color={Colors.gray300} />
+                <Text style={styles.emptyText}>
+                  {searchQuery || transactionFilter !== 'all'
+                    ? 'No matching transactions'
+                    : 'No transactions'}
+                </Text>
+                <Text style={styles.emptySubtext}>
+                  {searchQuery || transactionFilter !== 'all'
+                    ? 'Try adjusting your filters'
+                    : 'Add your first transaction to get started'}
+                </Text>
+              </View>
+            </View>
+          )
+        }
+        ListHeaderComponent={
+          <>
         {/* Header Section */}
         <Animated.View entering={FadeInDown.delay(50).springify()} style={styles.headerSection}>
           {/* Header Row with Title and Settings */}
@@ -522,8 +565,8 @@ export default function FinancialScreen() {
           )}
         </Animated.View>
 
-        {/* Transactions Section */}
-        <Animated.View entering={FadeInDown.delay(250).springify()} style={styles.section}>
+        {/* Transactions Section Header */}
+        <Animated.View entering={FadeInDown.delay(250).springify()} style={styles.sectionHeaderWrap}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Transactions</Text>
             <View style={styles.sectionCountBadge}>
@@ -532,42 +575,10 @@ export default function FinancialScreen() {
               </Text>
             </View>
           </View>
-
-          {loadingTransactions ? (
-            <View style={styles.loadingCard}>
-              <ActivityIndicator size="large" color={Colors.primary} />
-            </View>
-          ) : filteredTransactions.length > 0 ? (
-            <View style={styles.transactionsList}>
-              {filteredTransactions.map((transaction, index) => (
-                <Animated.View
-                  key={transaction.id}
-                  entering={FadeInDown.delay(300 + index * 30).springify()}
-                >
-                  <TransactionCard
-                    transaction={transaction}
-                    onPress={() => handleTransactionPress(transaction)}
-                  />
-                </Animated.View>
-              ))}
-            </View>
-          ) : (
-            <View style={styles.emptyState}>
-              <MaterialCommunityIcons name="receipt-text-outline" size={48} color={Colors.gray300} />
-              <Text style={styles.emptyText}>
-                {searchQuery || transactionFilter !== 'all'
-                  ? 'No matching transactions'
-                  : 'No transactions'}
-              </Text>
-              <Text style={styles.emptySubtext}>
-                {searchQuery || transactionFilter !== 'all'
-                  ? 'Try adjusting your filters'
-                  : 'Add your first transaction to get started'}
-              </Text>
-            </View>
-          )}
         </Animated.View>
-      </ScrollView>
+          </>
+        }
+      />
 
       {/* Floating Action Bar */}
       <CashbookActionBar
@@ -961,6 +972,17 @@ const styles = StyleSheet.create({
   },
   transactionsList: {
     gap: Spacing.sm,
+  },
+  sectionHeaderWrap: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+  },
+  sectionBody: {
+    paddingHorizontal: Spacing.md,
+  },
+  transactionRow: {
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   loadingCard: {
     padding: Spacing['4xl'],

@@ -118,12 +118,30 @@ export function WiFiConnectivityProvider({
         ? 'unknown'
         : 'none';
 
-      setState({
-        isConnected: isConnected && isWiFi,
-        connectionType,
-        ssid,
-        isOfficeWiFi,
-        lastChecked: new Date(),
+      const nextIsConnected = isConnected && isWiFi;
+
+      setState((prev) => {
+        // Skip the update entirely if none of the meaningful fields changed.
+        // This provider wraps the ENTIRE navigation tree, and a NetInfo event
+        // fires on every network blip. Previously we always built a new state
+        // object (with `lastChecked: new Date()`), so every blip re-rendered
+        // the whole app — the driver behind the Yoga layout watchdog timeout.
+        if (
+          prev.isConnected === nextIsConnected &&
+          prev.connectionType === connectionType &&
+          prev.ssid === ssid &&
+          prev.isOfficeWiFi === isOfficeWiFi
+        ) {
+          return prev;
+        }
+
+        return {
+          isConnected: nextIsConnected,
+          connectionType,
+          ssid,
+          isOfficeWiFi,
+          lastChecked: new Date(),
+        };
       });
     },
     [officeSSIDs]
@@ -225,12 +243,17 @@ export function WiFiConnectivityProvider({
     }
   }, [officeSSIDs, state.ssid, state.isOfficeWiFi]);
 
-  const contextValue: WiFiConnectivityContextValue = {
-    ...state,
-    refreshState,
-    hasPermission,
-    permissionError,
-  };
+  // Memoize so consumers of useWiFiConnectivity only re-render when the actual
+  // WiFi state (or permission state) changes, not on every provider render.
+  const contextValue = React.useMemo<WiFiConnectivityContextValue>(
+    () => ({
+      ...state,
+      refreshState,
+      hasPermission,
+      permissionError,
+    }),
+    [state, refreshState, hasPermission, permissionError]
+  );
 
   return (
     <WiFiConnectivityContext.Provider value={contextValue}>

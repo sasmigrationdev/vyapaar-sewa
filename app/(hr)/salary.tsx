@@ -23,6 +23,7 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  FlatList,
   StatusBar,
   StyleSheet,
   TouchableOpacity,
@@ -285,8 +286,27 @@ export default function HRSalaryScreen() {
         translucent
       />
 
-      <ScrollView
+      <FlatList
         style={styles.scrollView}
+        data={filteredEmployees}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item, index }) => (
+          <View style={[styles.employeeRow, index === 0 && styles.employeeRowFirst]}>
+            <EmployeeSalaryCard
+              id={item.id}
+              name={item.full_name || "Unknown"}
+              avatarInitials={item.initials}
+              designation={item.designation ?? undefined}
+              department={item.department ?? undefined}
+              baseSalary={item.base_salary || 0}
+              earnedSalary={item.earned}
+              totalHours={item.hours}
+              status={item.status}
+              index={index}
+              onPress={() => handleEmployeePress(item.id)}
+            />
+          </View>
+        )}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -297,7 +317,46 @@ export default function HRSalaryScreen() {
             tintColor={Colors.primaryLight}
           />
         }
-      >
+        removeClippedSubviews
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        ListEmptyComponent={
+          isLoading ? (
+            <View style={styles.emptyWrap}>
+              <View style={styles.skeletonContainer}>
+                <SkeletonCard height={140} />
+                <SkeletonCard height={140} />
+                <SkeletonCard height={140} />
+              </View>
+            </View>
+          ) : (
+            <Animated.View entering={FadeInDown.delay(100)} style={styles.emptyWrap}>
+              <EmptyState
+                icon="account-cash-outline"
+                iconLibrary="material-community"
+                title={
+                  searchQuery
+                    ? "No employees found"
+                    : activeFilter === "no_setup"
+                    ? "All set!"
+                    : "No employees"
+                }
+                subtitle={
+                  searchQuery
+                    ? "Try adjusting your search"
+                    : activeFilter === "no_setup"
+                    ? "All employees have salary setup"
+                    : activeFilter === "active"
+                    ? "No employees have earned this month"
+                    : "No employees match this filter"
+                }
+              />
+            </Animated.View>
+          )
+        }
+        ListHeaderComponent={
+          <>
         {/* Hero Header */}
         <SalaryHeroHeader selectedMonth={currentMonthDisplay} />
 
@@ -384,58 +443,10 @@ export default function HRSalaryScreen() {
             ))}
           </ScrollView>
 
-          {/* Employee Cards */}
-          {isLoading ? (
-            <View style={styles.skeletonContainer}>
-              <SkeletonCard height={140} />
-              <SkeletonCard height={140} />
-              <SkeletonCard height={140} />
-            </View>
-          ) : filteredEmployees.length > 0 ? (
-            <View style={styles.cardsContainer}>
-              {filteredEmployees.map((employee, index) => (
-                <EmployeeSalaryCard
-                  key={employee.id}
-                  id={employee.id}
-                  name={employee.full_name || "Unknown"}
-                  avatarInitials={employee.initials}
-                  designation={employee.designation}
-                  department={employee.department}
-                  baseSalary={employee.base_salary || 0}
-                  earnedSalary={employee.earned}
-                  totalHours={employee.hours}
-                  status={employee.status}
-                  index={index}
-                  onPress={() => handleEmployeePress(employee.id)}
-                />
-              ))}
-            </View>
-          ) : (
-            <Animated.View entering={FadeInDown.delay(100)}>
-              <EmptyState
-                icon="account-cash-outline"
-                iconLibrary="material-community"
-                title={
-                  searchQuery
-                    ? "No employees found"
-                    : activeFilter === "no_setup"
-                    ? "All set!"
-                    : "No employees"
-                }
-                subtitle={
-                  searchQuery
-                    ? "Try adjusting your search"
-                    : activeFilter === "no_setup"
-                    ? "All employees have salary setup"
-                    : activeFilter === "active"
-                    ? "No employees have earned this month"
-                    : "No employees match this filter"
-                }
-              />
-            </Animated.View>
-          )}
         </View>
-      </ScrollView>
+          </>
+        }
+      />
 
       {/* Floating Action Bar */}
       <SalaryActionBar
@@ -637,6 +648,17 @@ const styles = StyleSheet.create({
   },
   cardsContainer: {
     gap: Spacing.md,
+  },
+  employeeRow: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  employeeRowFirst: {
+    marginTop: Spacing.lg,
+  },
+  emptyWrap: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
   },
   // Modal styles
   modalOverlay: {

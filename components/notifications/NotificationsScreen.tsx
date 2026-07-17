@@ -4,7 +4,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
-  ScrollView,
+  FlatList,
   StatusBar,
   RefreshControl,
 } from 'react-native';
@@ -158,12 +158,97 @@ export default function NotificationsScreen() {
     );
   };
 
+  const listHeader = (
+    <LinearGradient
+      colors={Gradients.saffronHero}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={[styles.heroSection, { paddingTop: insets.top + Spacing.md }]}
+    >
+      <View style={styles.heroTopRow}>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => router.back()}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons name="arrow-back" size={22} color={Colors.textInverse} />
+        </TouchableOpacity>
+
+        <Text style={styles.heroTitle}>Notifications</Text>
+
+        {unreadCount > 0 ? (
+          <TouchableOpacity
+            style={styles.markAllButton}
+            onPress={handleMarkAllRead}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Mark all notifications as read"
+          >
+            <Ionicons name="checkmark-done" size={16} color={Colors.primary} />
+            <Text style={styles.markAllText}>Mark all</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.backButton} />
+        )}
+      </View>
+
+      <View style={styles.heroPill}>
+        <Ionicons name="notifications" size={16} color={Colors.textInverse} />
+        <Text style={styles.heroPillText}>
+          {unreadCount > 0 ? `${unreadCount} unread` : 'You are all caught up'}
+        </Text>
+      </View>
+
+      {isEmployee && (
+        <TouchableOpacity
+          style={styles.applyLeaveButton}
+          onPress={() => router.push('/(employee)/leave?apply=1')}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Apply for leave"
+          accessibilityHint="Opens the leave application form"
+        >
+          <Ionicons name="add-circle" size={18} color={Colors.primary} />
+          <Text style={styles.applyLeaveText}>Apply for Leave</Text>
+        </TouchableOpacity>
+      )}
+    </LinearGradient>
+  );
+
+  const listEmpty = isLoading ? (
+    <View style={styles.loadingContainer}>
+      <ActivityIndicator size="large" color={Colors.primary} />
+    </View>
+  ) : (
+    <View style={styles.emptyContainer}>
+      <MaterialCommunityIcons name="bell-outline" size={64} color={Colors.gray300} />
+      <Text style={styles.emptyText}>No notifications yet</Text>
+      <Text style={styles.emptySubtext}>
+        Check-ins, check-outs and updates will show up here.
+      </Text>
+    </View>
+  );
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
 
-      <ScrollView
-        style={styles.scrollView}
+      <FlatList
+        data={notifications ?? []}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item, index }) => (
+          <Animated.View
+            entering={FadeInDown.delay(60 + Math.min(index, 10) * 50).springify()}
+            style={[styles.itemWrapper, index === 0 && styles.itemWrapperFirst]}
+          >
+            {renderItem(item)}
+          </Animated.View>
+        )}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -174,96 +259,11 @@ export default function NotificationsScreen() {
             tintColor={Colors.primary}
           />
         }
-      >
-        <LinearGradient
-          colors={Gradients.saffronHero}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.heroSection, { paddingTop: insets.top + Spacing.md }]}
-        >
-          <View style={styles.heroTopRow}>
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={() => router.back()}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="arrow-back" size={22} color={Colors.textInverse} />
-            </TouchableOpacity>
-
-            <Text style={styles.heroTitle}>Notifications</Text>
-
-            {unreadCount > 0 ? (
-              <TouchableOpacity
-                style={styles.markAllButton}
-                onPress={handleMarkAllRead}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Mark all notifications as read"
-              >
-                <Ionicons name="checkmark-done" size={16} color={Colors.primary} />
-                <Text style={styles.markAllText}>Mark all</Text>
-              </TouchableOpacity>
-            ) : (
-              <View style={styles.backButton} />
-            )}
-          </View>
-
-          <View style={styles.heroPill}>
-            <Ionicons name="notifications" size={16} color={Colors.textInverse} />
-            <Text style={styles.heroPillText}>
-              {unreadCount > 0
-                ? `${unreadCount} unread`
-                : 'You are all caught up'}
-            </Text>
-          </View>
-
-          {isEmployee && (
-            <TouchableOpacity
-              style={styles.applyLeaveButton}
-              onPress={() => router.push('/(employee)/leave?apply=1')}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Apply for leave"
-              accessibilityHint="Opens the leave application form"
-            >
-              <Ionicons name="add-circle" size={18} color={Colors.primary} />
-              <Text style={styles.applyLeaveText}>Apply for Leave</Text>
-            </TouchableOpacity>
-          )}
-        </LinearGradient>
-
-        <View style={styles.contentWrapper}>
-          {isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={Colors.primary} />
-            </View>
-          ) : notifications && notifications.length > 0 ? (
-            notifications.map((item, index) => (
-              <Animated.View
-                key={item.id}
-                entering={FadeInDown.delay(60 + index * 50).springify()}
-              >
-                {renderItem(item)}
-              </Animated.View>
-            ))
-          ) : (
-            <View style={styles.emptyContainer}>
-              <MaterialCommunityIcons
-                name="bell-outline"
-                size={64}
-                color={Colors.gray300}
-              />
-              <Text style={styles.emptyText}>No notifications yet</Text>
-              <Text style={styles.emptySubtext}>
-                Check-ins, check-outs and updates will show up here.
-              </Text>
-            </View>
-          )}
-        </View>
-      </ScrollView>
+        removeClippedSubviews
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+      />
     </View>
   );
 }
@@ -354,6 +354,13 @@ const styles = StyleSheet.create({
   contentWrapper: {
     padding: Spacing.lg,
     gap: Spacing.sm,
+  },
+  itemWrapper: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+  },
+  itemWrapperFirst: {
+    marginTop: Spacing.lg,
   },
   card: {
     flexDirection: 'row',

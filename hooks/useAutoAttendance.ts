@@ -56,6 +56,16 @@ export function useAutoAttendance({
   const hasCheckedInToday = useRef(false);
   const hasCheckedOutToday = useRef(false);
 
+  // Keep caller callbacks in refs. They usually arrive as new inline functions
+  // on every parent render; referencing them directly in the effects/callbacks
+  // below would make those re-run on every render (the fragile churn pattern).
+  const onAutoCheckinRef = useRef(onAutoCheckin);
+  const onAutoCheckoutRef = useRef(onAutoCheckout);
+  const onBlockedRef = useRef(onBlocked);
+  onAutoCheckinRef.current = onAutoCheckin;
+  onAutoCheckoutRef.current = onAutoCheckout;
+  onBlockedRef.current = onBlocked;
+
   // WiFi connectivity state
   const wifiState = useWiFiConnectivity();
 
@@ -74,9 +84,11 @@ export function useAutoAttendance({
     enabled: !!userId,
   });
 
-  // Check-in/check-out mutations
-  const checkInMutation = useCheckIn(userId);
-  const checkOutMutation = useCheckOut(userId);
+  // Check-in/check-out mutations. Destructure the stable `mutateAsync` fns so
+  // the auto callbacks below don't change identity every render (the whole
+  // mutation object does; mutateAsync does not).
+  const { mutateAsync: checkInAsync } = useCheckIn(userId);
+  const { mutateAsync: checkOutAsync } = useCheckOut(userId);
 
   // Determine if today is a working day
   const isTodayWorking = useMemo(() => {
@@ -103,7 +115,7 @@ export function useAutoAttendance({
     setBlockReason(null);
 
     try {
-      await checkInMutation.mutateAsync({
+      await checkInAsync({
         notes: 'Auto check-in via WiFi',
         wifiInfo: {
           ssid: wifiState.ssid,
@@ -118,7 +130,7 @@ export function useAutoAttendance({
       };
       setLastAction(action);
       hasCheckedInToday.current = true;
-      onAutoCheckin?.();
+      onAutoCheckinRef.current?.();
 
       // Refetch attendance to update state
       refetchAttendance();
@@ -135,7 +147,7 @@ export function useAutoAttendance({
     } finally {
       setIsProcessing(false);
     }
-  }, [isProcessing, checkInMutation, wifiState.ssid, onAutoCheckin, refetchAttendance]);
+  }, [isProcessing, checkInAsync, wifiState.ssid, refetchAttendance]);
 
   // Perform auto check-out
   const performAutoCheckout = useCallback(async () => {
@@ -144,7 +156,7 @@ export function useAutoAttendance({
     // Check break protection
     if (!canAutoCheckout.allowed) {
       setBlockReason(canAutoCheckout.reason);
-      onBlocked?.(canAutoCheckout.reason || 'Cannot auto check-out');
+      onBlockedRef.current?.(canAutoCheckout.reason || 'Cannot auto check-out');
       return;
     }
 
@@ -152,7 +164,7 @@ export function useAutoAttendance({
     setBlockReason(null);
 
     try {
-      await checkOutMutation.mutateAsync({
+      await checkOutAsync({
         recordId: todayAttendance.id,
         notes: 'Auto check-out via WiFi disconnect',
         wifiInfo: {
@@ -168,7 +180,7 @@ export function useAutoAttendance({
       };
       setLastAction(action);
       hasCheckedOutToday.current = true;
-      onAutoCheckout?.();
+      onAutoCheckoutRef.current?.();
 
       // Refetch attendance to update state
       refetchAttendance();
@@ -189,9 +201,7 @@ export function useAutoAttendance({
     isProcessing,
     todayAttendance?.id,
     canAutoCheckout,
-    checkOutMutation,
-    onAutoCheckout,
-    onBlocked,
+    checkOutAsync,
     refetchAttendance,
   ]);
 
@@ -289,7 +299,6 @@ export function useAutoAttendance({
     canAutoCheckout,
     performAutoCheckin,
     performAutoCheckout,
-    onBlocked,
   ]);
 
   // Reset daily flags when date changes or on mount
