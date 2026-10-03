@@ -2,7 +2,7 @@
   "expo": {
     "name": "VyapaarSeva",
     "slug": "vyapaar-seva",
-    "version": "1.0.14",
+    "version": "14.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "vyapaarseva",
@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.vyapaarseva.app",
-      "buildNumber": "15",
+      "buildNumber": "18",
       "infoPlist": {
         "NSFaceIDUsageDescription": "Vyapaar Sewa uses Face ID to secure your app and protect your data.",
         "NSLocationWhenInUseUsageDescription": "Vyapaar Sewa uses your location to verify you are connected to your office WiFi network when marking attendance.",
@@ -25,7 +25,8 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
-        "com.apple.developer.networking.wifi-info": true
+        "com.apple.developer.networking.wifi-info": true,
+        "aps-environment": "production"
       }
     },
     "android": {
@@ -101,8 +102,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/icon.png",
-          "color": "#138808",
-          "mode": "production"
+          "color": "#138808"
         }
       ],
       "expo-asset",
@@ -119,9 +119,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "6bb7c861-dc98-4687-b338-9bde6be6c04c"
+        "projectId": "bc21ae6e-ee3f-4fa9-b520-73920da2e993"
       }
     },
-    "owner": "ankit_12345"
+    "owner": "viperinstitute1"
   }
 }

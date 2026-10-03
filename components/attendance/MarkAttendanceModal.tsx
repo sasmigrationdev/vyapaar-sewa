@@ -145,6 +145,19 @@ export default function MarkAttendanceModal({
   const [searchTerm, setSearchTerm] = useState("");
   const [originalRecordId, setOriginalRecordId] = useState<string>("");
 
+  // The (employee, date) the record passed in via `existingRecord` actually
+  // belongs to. The date field stays editable while editing, so HR can open (say)
+  // today's record and then switch the picker to another day. When that happens we
+  // must NOT write the new day's times back onto the opened row — doing so
+  // rewrote today's check-in/check-out to a different date and made today's
+  // attendance disappear from the list. Comparing the current selection against
+  // this lets us route such a save to "mark attendance for that date" instead,
+  // leaving the original record untouched.
+  const [editingTarget, setEditingTarget] = useState<{
+    userId: string;
+    date: string;
+  } | null>(null);
+
   // Track if we've initialized from the existingRecord prop
   // This prevents the prefill effect from overwriting initial data
   const hasInitializedFromProp = useRef(false);
@@ -163,12 +176,6 @@ export default function MarkAttendanceModal({
   // Reset whenever the selection changes (modal open / employee / date).
   const manuallyEditedRef = useRef(false);
 
-  // Fetch break requests for existing record (including discovered records via date selection)
-  const { data: breakRequests } = useBreakRequestsByAttendance(
-    originalRecordId || existingRecord?.id || "",
-    { enabled: !!(originalRecordId || existingRecord?.id) }
-  );
-
   // Fetch attendance for selected employee + date combination
   // Always fetch when userId and date are present - this allows date changes to trigger refetch
   const { data: existingAttendanceForDate, isFetching: isFetchingAttendance } = useAllAttendanceRecords(
@@ -181,6 +188,58 @@ export default function MarkAttendanceModal({
       enabled: !!formData.userId && !!formData.date,
     }
   );
+
+  // True only while the form still points at the exact record that was opened
+  // for editing. The moment HR switches the employee or the date, this record is
+  // no longer the save target — the entry belongs to the newly selected day and
+  // must go through markMutation (find-or-create for that user + date) so the
+  // originally opened record (very often today's) is left exactly as it was.
+  const isEditingOpenedRecord =
+    !!existingRecord &&
+    !!editingTarget &&
+    editingTarget.userId === formData.userId &&
+    editingTarget.date === formData.date;
+
+  // The record the form is currently pointing at — either the row that was
+  // opened for editing, or the one discovered for the (employee, date) HR has
+  // since selected. Deleting a *previous* day's attendance goes through that
+  // second path: HR opens the modal fresh (or switches the date on an open one),
+  // picks the employee and the past date, and the record stored for that day
+  // becomes the delete target. Without it the Delete button only ever appeared
+  // for a row tapped in the day list, so an older day's attendance could be
+  // edited but never removed.
+  const targetRecord = useMemo<AttendanceRecord | undefined>(() => {
+    if (isEditingOpenedRecord && existingRecord) {
+      return existingRecord.id.startsWith("absent-") ? undefined : existingRecord;
+    }
+
+    // A stale result from the previously selected day is still in the cache
+    // while the new day's fetch is in flight — never offer that as the target.
+    if (isFetchingAttendance) return undefined;
+
+    const found = existingAttendanceForDate?.[0];
+    if (!found) return undefined;
+    // Synthetic "absent-" rows are placeholders, not stored attendance.
+    if (found.id.startsWith("absent-")) return undefined;
+    if (found.user_id !== formData.userId || found.date !== formData.date) {
+      return undefined;
+    }
+    return found as AttendanceRecord;
+  }, [
+    isEditingOpenedRecord,
+    existingRecord,
+    existingAttendanceForDate,
+    isFetchingAttendance,
+    formData.userId,
+    formData.date,
+  ]);
+
+  // Fetch break requests for the record currently on screen (the opened row, or
+  // one discovered by selecting an employee + date).
+  const breakRecordId = targetRecord?.id || originalRecordId || existingRecord?.id || "";
+  const { data: breakRequests } = useBreakRequestsByAttendance(breakRecordId, {
+    enabled: !!breakRecordId,
+  });
 
   // Reset and pre-fill form when modal opens or props change
   useEffect(() => {
@@ -215,9 +274,11 @@ export default function MarkAttendanceModal({
             : "",
           overtimeReason: existingRecord.overtime_reason || "",
         });
+        setEditingTarget({ userId: existingRecord.user_id, date: checkInDate });
       } else if (employeeId) {
         // Creating new record with pre-selected employee
         setOriginalRecordId("");
+        setEditingTarget(null);
         hasInitializedFromProp.current = false;
         setFormData({
           userId: employeeId,
@@ -344,6 +405,7 @@ export default function MarkAttendanceModal({
 
   const resetForm = () => {
     setOriginalRecordId("");
+    setEditingTarget(null);
     hasInitializedFromProp.current = false;
     setFormData({
       userId: "",
@@ -519,8 +581,8 @@ export default function MarkAttendanceModal({
         ? parseFloat(formData.overtimeHours)
         : 0;
 
-    if (existingRecord) {
-      // Update existing record
+    if (isEditingOpenedRecord && existingRecord) {
+      // Update the record that was opened — same employee, same date.
       updateMutation.mutate({
         recordId: existingRecord.id,
         updates: {
@@ -535,7 +597,10 @@ export default function MarkAttendanceModal({
         },
       });
     } else {
-      // Create new record
+      // Either a brand-new entry, or an edit whose employee/date was changed.
+      // markAttendance resolves the row by (user_id, date), so it updates the
+      // record for the selected day if one exists and inserts otherwise —
+      // never touching the record this modal happened to be opened with.
       markMutation.mutate({
         userId: formData.userId,
         date: formData.date,
@@ -550,7 +615,11 @@ export default function MarkAttendanceModal({
   };
 
   const handleDelete = () => {
-    if (!existingRecord) return;
+    // Delete only ever applies to the record the form is currently showing —
+    // the opened row while it is still selected, otherwise the record stored for
+    // the (employee, date) now picked. Anything else would silently wipe another
+    // day's attendance (today's, in the common case).
+    if (!targetRecord) return;
 
     // Check for active or upcoming breaks before allowing deletion
     const now = new Date();
@@ -602,9 +671,9 @@ export default function MarkAttendanceModal({
     }
 
     // Calculate hours info for confirmation message
-    const hours = existingRecord.total_hours || 0;
+    const hours = targetRecord.total_hours || 0;
     const employeeName = selectedEmployee?.full_name || "this employee";
-    const recordDate = new Date(existingRecord.date).toLocaleDateString(
+    const recordDate = new Date(targetRecord.date).toLocaleDateString(
       "en-US",
       {
         weekday: "long",
@@ -620,7 +689,7 @@ export default function MarkAttendanceModal({
         `This will remove ${hours.toFixed(2)} hours from their record.\n\n` +
         `Monthly earnings will be automatically recalculated.`,
       () => {
-        deleteMutation.mutate({ recordId: existingRecord.id });
+        deleteMutation.mutate({ recordId: targetRecord.id });
       }
     );
   };
@@ -835,6 +904,10 @@ export default function MarkAttendanceModal({
                                   overtimeReason: "",
                                 }));
                                 setOriginalRecordId("");
+                                // Same reason as the date picker: the fields were
+                                // cleared, so this (employee, date) must be
+                                // allowed to prefill again.
+                                prefilledKeyRef.current = "";
                                 setShowEmployeeDropdown(false);
                                 setSearchTerm("");
                               }}
@@ -877,6 +950,11 @@ export default function MarkAttendanceModal({
                 setOriginalRecordId("");
                 // Reset the initialization flag to allow prefilling for the new date
                 hasInitializedFromProp.current = false;
+                // Allow the prefill to run again for this (employee, date). The
+                // fields were just cleared, so returning to a date visited
+                // earlier in this session must re-load its stored record instead
+                // of showing an empty form.
+                prefilledKeyRef.current = "";
               }}
               label="Date"
               required
@@ -1216,19 +1294,22 @@ export default function MarkAttendanceModal({
               ) : (
                 <>
                   <Ionicons
-                    name={existingRecord ? "checkmark-circle" : "add-circle"}
+                    name={isEditingOpenedRecord ? "checkmark-circle" : "add-circle"}
                     size={20}
                     color={Colors.textInverse}
                   />
                   <Text style={styles.submitButtonText}>
-                    {existingRecord ? "Update Attendance" : "Mark Attendance"}
+                    {isEditingOpenedRecord
+                      ? "Update Attendance"
+                      : "Mark Attendance"}
                   </Text>
                 </>
               )}
             </TouchableOpacity>
 
-            {/* Delete Button - Only show when editing existing record */}
-            {existingRecord && !existingRecord.id.startsWith("absent-") && (
+            {/* Delete Button - shown whenever the selected employee + date has a
+                stored record, so a previous day's attendance can be removed too. */}
+            {targetRecord && (
               <TouchableOpacity
                 style={[
                   styles.deleteButton,

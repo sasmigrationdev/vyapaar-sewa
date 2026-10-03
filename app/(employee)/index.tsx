@@ -56,7 +56,9 @@ import { Href, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Animated as RNAnimated,
   Dimensions,
+  Easing as RNEasing,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -65,58 +67,51 @@ import {
   View
 } from "react-native";
 import Animated, {
-  Easing,
   FadeInDown,
   FadeInUp,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
 } from "react-native-reanimated";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 // Animated pulse component for live indicator
+// Uses RN Animated with the native driver: a Reanimated withRepeat loop commits the
+// whole shadow tree (and re-runs Yoga layout) every frame on the main thread.
 function PulsingDot({ color }: { color: string }) {
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
+  const progress = useMemo(() => new RNAnimated.Value(0), []);
 
   useEffect(() => {
-    scale.value = withRepeat(
-      withSequence(
-        withTiming(1.3, { duration: 800, easing: Easing.out(Easing.ease) }),
-        withTiming(1, { duration: 800, easing: Easing.in(Easing.ease) })
-      ),
-      -1,
-      false
+    const loop = RNAnimated.loop(
+      RNAnimated.sequence([
+        RNAnimated.timing(progress, {
+          toValue: 1,
+          duration: 800,
+          easing: RNEasing.out(RNEasing.ease),
+          useNativeDriver: true,
+        }),
+        RNAnimated.timing(progress, {
+          toValue: 0,
+          duration: 800,
+          easing: RNEasing.in(RNEasing.ease),
+          useNativeDriver: true,
+        }),
+      ])
     );
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.5, { duration: 800 }),
-        withTiming(1, { duration: 800 })
-      ),
-      -1,
-      false
-    );
-  }, [scale, opacity]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
+    loop.start();
+    return () => loop.stop();
+  }, [progress]);
 
   return (
-    <Animated.View
-      style={[
-        {
-          width: 8,
-          height: 8,
-          borderRadius: 4,
-          backgroundColor: color,
-        },
-        animatedStyle,
-      ]}
+    <RNAnimated.View
+      style={{
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: color,
+        transform: [
+          { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.3] }) },
+        ],
+        opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] }),
+      }}
     />
   );
 }

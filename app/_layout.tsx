@@ -27,6 +27,14 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { LocalAuthProvider, useLocalAuth, clearLocalAuthSettings } from '@/lib/providers/LocalAuthProvider';
 import { LocalAuthScreen } from '@/components/localAuth/LocalAuthScreen';
 import { WiFiConnectivityProvider } from '@/lib/providers/WiFiConnectivityProvider';
+import { installGlobalErrorHandler } from '@/lib/utils/crashGuard.utils';
+import { AppErrorBoundary } from '@/components/ui/AppErrorBoundary';
+
+// Keep uncaught JS errors from aborting the app in release builds
+installGlobalErrorHandler();
+
+// expo-router renders this instead of crashing when a screen throws during render
+export { AppErrorBoundary as ErrorBoundary };
 
 // Keep the splash screen visible while we load fonts
 SplashScreen.preventAutoHideAsync();

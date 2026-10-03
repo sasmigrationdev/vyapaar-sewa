@@ -7,7 +7,9 @@ import {
   TouchableWithoutFeedback,
   Animated,
   Dimensions,
+  Platform,
 } from "react-native";
+import { FullWindowOverlay } from "react-native-screens";
 import { Text } from "@/components/ui/Text";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
@@ -143,14 +145,7 @@ export default function AlertModal({
     }
   };
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
+  const content = (
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.overlay}>
           <TouchableWithoutFeedback>
@@ -204,6 +199,30 @@ export default function AlertModal({
           </TouchableWithoutFeedback>
         </View>
       </TouchableWithoutFeedback>
+  );
+
+  // iOS: React Native Modals are always presented from the root view controller,
+  // so an alert Modal can't open while another Modal (e.g. a form) is on screen —
+  // UIKit refuses ("already presenting") and the app is left unresponsive.
+  // FullWindowOverlay draws in its own window above everything instead.
+  if (Platform.OS === "ios") {
+    if (!visible) return null;
+    return (
+      <FullWindowOverlay unstable_accessibilityContainerViewIsModal>
+        {content}
+      </FullWindowOverlay>
+    );
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      {content}
     </Modal>
   );
 }

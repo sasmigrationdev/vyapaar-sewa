@@ -18,6 +18,7 @@ interface AttendanceTableProps {
   data: AttendanceWithUser[];
   onEdit: (record: AttendanceRecord) => void;
   onAssignBreak?: (record: AttendanceWithUser) => void;
+  onDelete?: (record: AttendanceWithUser) => void;
   sortField: SortField;
   sortOrder: SortOrder;
 }
@@ -60,7 +61,7 @@ const getRowTint = (status: string): string | undefined => {
   }
 };
 
-export default function AttendanceTable({ data, onEdit, onAssignBreak, sortField, sortOrder }: AttendanceTableProps) {
+export default function AttendanceTable({ data, onEdit, onAssignBreak, onDelete, sortField, sortOrder }: AttendanceTableProps) {
 
   const sortedData = [...data].sort((a, b) => {
     let compareA: any;
@@ -216,9 +217,9 @@ export default function AttendanceTable({ data, onEdit, onAssignBreak, sortField
             </TouchableOpacity>
 
             {/* Actions */}
-            {onAssignBreak && (
+            {(onAssignBreak || onDelete) && (
               <View style={styles.actionsCell}>
-                {(() => {
+                {onAssignBreak && (() => {
                   const hasCheckedIn = !!item.check_in_time;
                   const hasCheckedOut = !!item.check_out_time;
                   const canAssignBreak = hasCheckedIn && !hasCheckedOut && item.is_valid_day;
@@ -246,6 +247,24 @@ export default function AttendanceTable({ data, onEdit, onAssignBreak, sortField
                     </TouchableOpacity>
                   );
                 })()}
+
+                {/* Remove attendance. Hidden for the synthetic "absent-" rows,
+                    which are placeholders for employees with no stored record. */}
+                {onDelete && !item.id.startsWith('absent-') && (
+                  <TouchableOpacity
+                    style={[styles.actionButton, styles.actionButtonDanger]}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      onDelete(item);
+                    }}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete attendance for ${item.user?.full_name || 'employee'}`}
+                  >
+                    <Ionicons name="trash-outline" size={16} color={Colors.error} />
+                  </TouchableOpacity>
+                )}
               </View>
             )}
           </View>
@@ -474,12 +493,14 @@ const styles = StyleSheet.create({
     color: '#8B5CF6',
   },
   actionsCell: {
+    flexDirection: 'row',
     paddingLeft: Spacing.sm,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
   },
   actionsHeaderCell: {
-    width: 50,
+    width: 84,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -496,5 +517,8 @@ const styles = StyleSheet.create({
   actionButtonDisabled: {
     backgroundColor: Colors.gray100,
     opacity: 0.5,
+  },
+  actionButtonDanger: {
+    backgroundColor: Colors.error + '15',
   },
 });

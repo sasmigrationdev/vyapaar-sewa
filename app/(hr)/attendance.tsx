@@ -5,6 +5,8 @@ import AttendanceTable, {
 } from "@/components/attendance/AttendanceTable";
 import MarkAttendanceModal from "@/components/attendance/MarkAttendanceModal";
 import { useHRAllEmployeesAttendance } from "@/hooks/queries/useAttendance";
+import { useDeleteAttendance } from "@/hooks/mutations/useAttendanceMutations";
+import { useAlert } from "@/hooks/useAlert";
 import { useAllLeaveRequests } from "@/hooks/queries/useLeave";
 import { useAllUsers } from "@/hooks/queries/useUser";
 import { useAuth } from "@/hooks/auth/useAuth";
@@ -37,6 +39,7 @@ type SortOrder = "asc" | "desc";
 export default function HRAttendanceScreen() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const { success, error, confirmDestructive, info } = useAlert();
   const organizationId = user?.organization_id || '';
 
   // Day view state
@@ -235,6 +238,62 @@ export default function HRAttendanceScreen() {
       setSortField(field);
       setSortOrder("asc");
     }
+  };
+
+  const deleteMutation = useDeleteAttendance({
+    onSuccess: () => {
+      success("Deleted", "Attendance record removed successfully");
+    },
+    onError: (err) => {
+      error("Error", err.message || "Failed to delete attendance");
+    },
+  });
+
+  // Remove a stored attendance record straight from the list, so a previous
+  // day's entry can be deleted without opening the record first.
+  const handleDeleteAttendance = (record: AttendanceWithUser) => {
+    if (record.id.startsWith("absent-")) return;
+
+    // A break that is running or still scheduled would be orphaned by the
+    // delete (same guard the mark/edit modal applies).
+    const now = new Date();
+    const blockingBreak = (record.break_requests || [])
+      .filter((req) => req.status === "completed")
+      .find((req) => {
+        const startTimeStr = req.actual_start_time || req.approved_start_time;
+        const endTimeStr = req.actual_end_time || req.approved_end_time;
+        if (!startTimeStr || !endTimeStr) return false;
+        const startTime = new Date(startTimeStr);
+        const endTime = new Date(endTimeStr);
+        return now < startTime || (now >= startTime && now <= endTime);
+      });
+
+    if (blockingBreak) {
+      info(
+        "Cannot Delete",
+        "This employee has an ongoing or scheduled break. Complete or cancel the break before deleting attendance."
+      );
+      return;
+    }
+
+    const employeeName = record.user?.full_name || "this employee";
+    const recordDate = new Date(record.date).toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    const hours = record.total_hours || 0;
+
+    confirmDestructive(
+      "Delete Attendance?",
+      `Are you sure you want to delete attendance for ${employeeName} on ${recordDate}?\n\n` +
+        `This will remove ${hours.toFixed(2)} hours from their record.\n\n` +
+        `Monthly earnings will be automatically recalculated.`,
+      () => {
+        deleteMutation.mutate({ recordId: record.id });
+      }
+    );
   };
 
   const handleAssignBreak = (record: AttendanceWithUser) => {
@@ -540,6 +599,7 @@ export default function HRAttendanceScreen() {
               data={filteredRecords}
               onEdit={handleEditAttendance}
               onAssignBreak={handleAssignBreak}
+              onDelete={handleDeleteAttendance}
               sortField={sortField}
               sortOrder={sortOrder}
             />

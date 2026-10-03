@@ -1,6 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react';
 import {
   Animated,
+  AppState,
   Pressable,
   StyleSheet,
   View,
@@ -43,6 +44,16 @@ export function NeumorphicCheckInButton({
   const shadowLift = useRef(new Animated.Value(0)).current;
   const breathingAnim = useRef(new Animated.Value(0)).current;
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  // Pause timer + animation while backgrounded so the main thread stays idle
+  // (iOS watchdog kills the app if it can't terminate within 5s)
+  const [isAppActive, setIsAppActive] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      setIsAppActive(state === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Scale content based on size
   const iconSize = Math.round(size * 0.17);
@@ -64,6 +75,7 @@ export function NeumorphicCheckInButton({
       setElapsedSeconds(0);
       return;
     }
+    if (!isAppActive) return;
 
     // Initial calculation
     setElapsedSeconds(calculateElapsed());
@@ -74,11 +86,11 @@ export function NeumorphicCheckInButton({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isCheckedIn, checkInTime, calculateElapsed]);
+  }, [isCheckedIn, checkInTime, calculateElapsed, isAppActive]);
 
   // Breathing animation effect - runs when checked in
   useEffect(() => {
-    if (isCheckedIn && !loading && !disabled) {
+    if (isCheckedIn && !loading && !disabled && isAppActive) {
       // Create smooth breathing animation loop
       const breathingLoop = Animated.loop(
         Animated.sequence([
@@ -87,14 +99,14 @@ export function NeumorphicCheckInButton({
             toValue: 1,
             duration: 2200,
             easing: Easing.bezier(0.4, 0, 0.2, 1),
-            useNativeDriver: false,
+            useNativeDriver: true,
           }),
           // Breathe out (contract)
           Animated.timing(breathingAnim, {
             toValue: 0,
             duration: 2200,
             easing: Easing.bezier(0.4, 0, 0.2, 1),
-            useNativeDriver: false,
+            useNativeDriver: true,
           }),
         ])
       );
@@ -107,7 +119,7 @@ export function NeumorphicCheckInButton({
     } else {
       breathingAnim.setValue(0);
     }
-  }, [isCheckedIn, loading, disabled, breathingAnim]);
+  }, [isCheckedIn, loading, disabled, isAppActive, breathingAnim]);
 
   const handlePressIn = () => {
     if (disabled || loading) return;
@@ -122,13 +134,13 @@ export function NeumorphicCheckInButton({
       Animated.timing(animation, {
         toValue: 1,
         duration: 80,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       // Shadow lifts (inverse effect - gets lighter)
       Animated.timing(shadowLift, {
         toValue: 1,
         duration: 80,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   };
@@ -148,13 +160,13 @@ export function NeumorphicCheckInButton({
         damping: 12,
         stiffness: 180,
         mass: 0.8,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
       Animated.spring(shadowLift, {
         toValue: 0,
         damping: 15,
         stiffness: 150,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }),
     ]).start();
   };
@@ -201,11 +213,6 @@ export function NeumorphicCheckInButton({
     outputRange: [0.12, 0.20, 0.28, 0.20, 0.12],
   });
 
-  const breathingShadowRadius = breathingAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [10, 22],
-  });
-
   // Glow ring opacity for breathing effect
   const glowRingOpacity = breathingAnim.interpolate({
     inputRange: [0, 0.5, 1],
@@ -244,21 +251,28 @@ export function NeumorphicCheckInButton({
 
       {/* Glowing ring around button (breathing) */}
       {isCheckedIn && !loading && !disabled && (
+        // Animate a border-less wrapper: any animated update to a bordered view makes
+        // React Native redraw the border as a CPU image every frame (iOS watchdog crash)
         <Animated.View
           pointerEvents="none"
           style={[
             styles.glowRing,
             {
+              opacity: glowRingOpacity,
+              transform: [{ scale: breathingScale }],
+            },
+          ]}
+        >
+          <View
+            style={{
               width: size + 28,
               height: size + 28,
               borderRadius: (size + 28) / 2,
               borderWidth: 3,
               borderColor: Colors.error,
-              opacity: glowRingOpacity,
-              transform: [{ scale: breathingScale }],
-            },
-          ]}
-        />
+            }}
+          />
+        </Animated.View>
       )}
 
       {/* Layer 1: Far shadow (ambient occlusion) */}
@@ -317,31 +331,28 @@ export function NeumorphicCheckInButton({
         accessibilityState={{ disabled: disabled || loading }}
         accessibilityHint={isCheckedIn ? "Double-tap to end your work session and check out" : "Double-tap to start your work session and check in"}
       >
+        {/* Only the border-less wrapper animates; the bordered circle inside stays static */}
         <Animated.View
+          style={{
+            transform: [{ scale: isCheckedIn && !loading ? breathingScale : scale }],
+          }}
+        >
+        <View
           style={[
             styles.outerCircle,
             {
               width: size,
               height: size,
               borderRadius: size / 2,
-              transform: [
-                { scale: isCheckedIn && !loading ? breathingScale : scale },
-              ],
-              // iOS: colored animated shadows, Android: standard elevation
+              // iOS: static colored shadow (shadow props can't use the native driver;
+              // the breathing pulse is carried by the mid shadow layer's opacity)
               ...(Platform.OS === 'ios' && {
-                shadowOpacity: isCheckedIn && !loading ? breathingShadowOpacity : shadowOpacity,
-                shadowRadius: isCheckedIn && !loading ? breathingShadowRadius : 12,
+                shadowOpacity: 0.2,
+                shadowRadius: 12,
                 shadowColor: isCheckedIn ? Colors.error : Colors.gray500,
               }),
-              // Beveled edge effect - light from top-left
-              borderTopWidth: 2,
-              borderLeftWidth: 2,
-              borderTopColor: 'rgba(255,255,255,0.4)',
-              borderLeftColor: 'rgba(255,255,255,0.3)',
-              borderBottomWidth: 1.5,
-              borderRightWidth: 1.5,
-              borderBottomColor: 'rgba(0,0,0,0.08)',
-              borderRightColor: 'rgba(0,0,0,0.06)',
+              borderWidth: 1.5,
+              borderColor: 'rgba(255,255,255,0.35)',
             },
             disabled && styles.disabledOuter,
           ]}
@@ -422,6 +433,7 @@ export function NeumorphicCheckInButton({
               ]}
             />
           </View>
+        </View>
         </Animated.View>
       </Pressable>
     </View>
@@ -472,8 +484,7 @@ const styles = StyleSheet.create({
   },
   disabledOuter: {
     backgroundColor: Colors.gray200,
-    borderTopColor: 'rgba(255,255,255,0.2)',
-    borderLeftColor: 'rgba(255,255,255,0.15)',
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   innerCircle: {
     backgroundColor: Colors.background,

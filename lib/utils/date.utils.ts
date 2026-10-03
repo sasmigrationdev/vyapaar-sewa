@@ -1,6 +1,22 @@
 import { format, parse, startOfMonth, endOfMonth, subMonths, addMonths, differenceInDays } from 'date-fns';
 
 /**
+ * Display formatting that never throws. date-fns `format` throws a RangeError on an
+ * invalid date, and many DB timestamps are nullable (`x || ''` -> Invalid Date).
+ * Thrown during render, that error crashes the whole app in release builds.
+ */
+const safeFormat = (
+  date: Date | string | null | undefined,
+  pattern: string,
+  fallback: string
+): string => {
+  if (date === null || date === undefined || date === '') return fallback;
+  const d = typeof date === 'string' ? new Date(date) : date;
+  if (!(d instanceof Date) || isNaN(d.getTime())) return fallback;
+  return format(d, pattern);
+};
+
+/**
  * Format date to YYYY-MM-DD
  */
 export const formatDateToISO = (date: Date): string => {
@@ -10,26 +26,23 @@ export const formatDateToISO = (date: Date): string => {
 /**
  * Format date to readable format (e.g., Jan 1, 2024)
  */
-export const formatDateToReadable = (date: Date | string): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return format(d, 'MMM d, yyyy');
+export const formatDateToReadable = (date: Date | string | null | undefined): string => {
+  return safeFormat(date, 'MMM d, yyyy', '-');
 };
 
 /**
  * Format time to HH:mm format
  */
-export const formatTime = (date: Date | string): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return format(d, 'HH:mm');
+export const formatTime = (date: Date | string | null | undefined): string => {
+  return safeFormat(date, 'HH:mm', '--:--');
 };
 
 /**
  * Format a timestamp as a 12-hour clock time with AM/PM (e.g. "10:00 AM").
  * Prefer this for user-facing copy such as notifications.
  */
-export const formatClockTime = (date: Date | string): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return format(d, 'hh:mm a');
+export const formatClockTime = (date: Date | string | null | undefined): string => {
+  return safeFormat(date, 'hh:mm a', '--:--');
 };
 
 /**
@@ -143,9 +156,8 @@ export const dateFromStoredTimestamp = (
 /**
  * Format datetime to readable format
  */
-export const formatDateTime = (date: Date | string): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return format(d, 'MMM d, yyyy HH:mm');
+export const formatDateTime = (date: Date | string | null | undefined): string => {
+  return safeFormat(date, 'MMM d, yyyy HH:mm', '-');
 };
 
 /**
@@ -214,16 +226,15 @@ export const getNextMonth = (month: number, year: number): { month: number; year
 /**
  * Format date (alias for formatDateToReadable for consistency)
  */
-export const formatDate = (date: Date | string): string => {
+export const formatDate = (date: Date | string | null | undefined): string => {
   return formatDateToReadable(date);
 };
 
 /**
  * Format date to short format without year (e.g., Nov 10)
  */
-export const formatDateShort = (date: Date | string): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return format(d, 'MMM d');
+export const formatDateShort = (date: Date | string | null | undefined): string => {
+  return safeFormat(date, 'MMM d', '-');
 };
 
 /**

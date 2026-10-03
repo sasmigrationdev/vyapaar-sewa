@@ -12,15 +12,7 @@ import { Colors, BorderRadius, Spacing } from "@/constants/theme";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useRef } from "react";
 import { StyleSheet, Animated, Easing, View } from "react-native";
-import AnimatedRN, {
-  FadeIn,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
+import AnimatedRN, { FadeIn } from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
 
 interface AttendanceStreakBadgeProps {
@@ -42,8 +34,10 @@ export default function AttendanceStreakBadge({
   variant = "badge",
 }: AttendanceStreakBadgeProps) {
   const countAnim = useRef(new Animated.Value(0)).current;
-  const fireScale = useSharedValue(1);
-  const fireRotation = useSharedValue(0);
+  // Fire loop runs on the native driver: a Reanimated withRepeat loop commits the
+  // whole shadow tree (and re-runs Yoga layout) every frame on the main thread.
+  const fireScale = useRef(new Animated.Value(1)).current;
+  const fireRotation = useRef(new Animated.Value(0)).current;
 
   const sizes = {
     sm: { icon: 14, fontSize: 13, padding: 6, gap: 3 },
@@ -73,35 +67,48 @@ export default function AttendanceStreakBadge({
     const intensity = Math.min(currentStreak / 14, 1); // Max intensity at 14 days
 
     // Scale animation
-    fireScale.value = withRepeat(
-      withSequence(
-        withSpring(1 + intensity * 0.15, { damping: 8 }),
-        withSpring(1, { damping: 8 })
-      ),
-      -1,
-      true
+    const scaleLoop = Animated.loop(
+      Animated.sequence([
+        Animated.spring(fireScale, {
+          toValue: 1 + intensity * 0.15,
+          damping: 8,
+          useNativeDriver: true,
+        }),
+        Animated.spring(fireScale, { toValue: 1, damping: 8, useNativeDriver: true }),
+      ])
     );
+    scaleLoop.start();
 
     // Rotation wiggle for high streaks
-    if (currentStreak >= 7) {
-      fireRotation.value = withRepeat(
-        withSequence(
-          withTiming(5, { duration: 150 }),
-          withTiming(-5, { duration: 150 }),
-          withTiming(0, { duration: 150 })
-        ),
-        -1,
-        false
-      );
-    }
+    const rotationLoop =
+      currentStreak >= 7
+        ? Animated.loop(
+            Animated.sequence([
+              Animated.timing(fireRotation, { toValue: 5, duration: 150, useNativeDriver: true }),
+              Animated.timing(fireRotation, { toValue: -5, duration: 150, useNativeDriver: true }),
+              Animated.timing(fireRotation, { toValue: 0, duration: 150, useNativeDriver: true }),
+            ])
+          )
+        : null;
+    rotationLoop?.start();
+
+    return () => {
+      scaleLoop.stop();
+      rotationLoop?.stop();
+    };
   }, [currentStreak]);
 
-  const fireAnimatedStyle = useAnimatedStyle(() => ({
+  const fireAnimatedStyle = {
     transform: [
-      { scale: fireScale.value },
-      { rotate: `${fireRotation.value}deg` },
+      { scale: fireScale },
+      {
+        rotate: fireRotation.interpolate({
+          inputRange: [-5, 5],
+          outputRange: ["-5deg", "5deg"],
+        }),
+      },
     ],
-  }));
+  };
 
   // Get gradient colors based on streak (heat scale)
   const getStreakTheme = () => {
@@ -168,13 +175,13 @@ export default function AttendanceStreakBadge({
         >
           <View style={styles.cardContent}>
             {/* Fire icon with animation */}
-            <AnimatedRN.View style={[styles.fireWrapper, fireAnimatedStyle]}>
+            <Animated.View style={[styles.fireWrapper, fireAnimatedStyle]}>
               <MaterialCommunityIcons
                 name={isMilestone ? "trophy" : theme.iconName}
                 size={32}
                 color="#FFFFFF"
               />
-            </AnimatedRN.View>
+            </Animated.View>
 
             {/* Streak count */}
             <View style={styles.cardTextContent}>
@@ -238,13 +245,13 @@ export default function AttendanceStreakBadge({
           },
         ]}
       >
-        <AnimatedRN.View style={fireAnimatedStyle}>
+        <Animated.View style={fireAnimatedStyle}>
           <MaterialCommunityIcons
             name={isMilestone ? "trophy" : theme.iconName}
             size={config.icon}
             color="#FFFFFF"
           />
-        </AnimatedRN.View>
+        </Animated.View>
         <Animated.Text
           style={[
             styles.badgeCount,

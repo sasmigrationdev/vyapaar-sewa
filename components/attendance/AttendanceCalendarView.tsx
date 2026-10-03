@@ -1,12 +1,10 @@
 import React, { useMemo, useCallback } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Animated as RNAnimated } from 'react-native';
 import { Text } from '@/components/ui/Text';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withRepeat,
-  withTiming,
   FadeIn,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -58,17 +56,21 @@ const CalendarDayCell = React.memo(({
   onPress: () => void;
 }) => {
   const scale = useSharedValue(1);
-  const pulseOpacity = useSharedValue(0.5);
+  // Native-driver loop: a Reanimated withRepeat loop commits the whole shadow tree
+  // every frame, which makes every ScrollView re-walk its subviews on the main thread
+  const pulseOpacity = React.useRef(new RNAnimated.Value(0.5)).current;
 
   // Pulse animation for today
   React.useEffect(() => {
-    if (day.isToday) {
-      pulseOpacity.value = withRepeat(
-        withTiming(1, { duration: 1000 }),
-        -1,
-        true
-      );
-    }
+    if (!day.isToday) return;
+    const loop = RNAnimated.loop(
+      RNAnimated.sequence([
+        RNAnimated.timing(pulseOpacity, { toValue: 1, duration: 1000, useNativeDriver: true }),
+        RNAnimated.timing(pulseOpacity, { toValue: 0.5, duration: 1000, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
   }, [day.isToday, pulseOpacity]);
 
   const handlePressIn = () => {
@@ -86,10 +88,6 @@ const CalendarDayCell = React.memo(({
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
-  }));
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    opacity: pulseOpacity.value,
   }));
 
   const getStatusColor = () => {
@@ -130,11 +128,10 @@ const CalendarDayCell = React.memo(({
       <Animated.View style={[styles.dayCell, animatedStyle]}>
         {/* Today pulse indicator */}
         {day.isToday && (
-          <Animated.View
+          <RNAnimated.View
             style={[
               styles.todayPulse,
-              { backgroundColor: Colors.primary + '40' },
-              pulseStyle,
+              { backgroundColor: Colors.primary + '40', opacity: pulseOpacity },
             ]}
           />
         )}
