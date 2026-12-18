@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useEffect } from 'react';
 import {
   Modal,
@@ -12,6 +13,7 @@ import { Text } from '@/components/ui/Text';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import DatePicker from '@/components/ui/DatePicker';
 import { useCategories } from '@/hooks/queries/useFinancial';
+import { FontFamily } from '@/constants/theme';
 
 interface EditTransactionModalProps {
   visible: boolean;
@@ -54,7 +56,7 @@ export default function EditTransactionModal({
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(formatDateToISO(new Date()));
   const [description, setDescription] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
@@ -68,7 +70,7 @@ export default function EditTransactionModal({
       setType(initialData.type || 'expense');
       setAmount(initialData.amount || '');
       setCategoryId(initialData.categoryId || '');
-      setDate(initialData.transactionDate || new Date().toISOString().split('T')[0]);
+      setDate(initialData.transactionDate || formatDateToISO(new Date()));
       setDescription(initialData.description || '');
       setNotes(initialData.notes || '');
       setPaymentMethod(initialData.paymentMethod || 'cash');
@@ -95,7 +97,7 @@ export default function EditTransactionModal({
     setType('expense');
     setAmount('');
     setCategoryId('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(formatDateToISO(new Date()));
     setDescription('');
     setNotes('');
     setPaymentMethod('cash');
@@ -446,6 +448,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     fontSize: 15,
+    fontFamily: FontFamily.regular,
     color: '#1E293B',
     backgroundColor: '#FFFFFF',
   },

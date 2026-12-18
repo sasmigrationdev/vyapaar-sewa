@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { Text } from "@/components/ui/Text";
 import {
   BorderRadius,
@@ -58,8 +59,8 @@ export default function CreatePayrollPeriod() {
     const startDate = new Date(year, month - 1, 1);
     const endDate = new Date(year, month, 0);
     return {
-      startDate: startDate.toISOString().split('T')[0],
-      endDate: endDate.toISOString().split('T')[0],
+      startDate: formatDateToISO(startDate),
+      endDate: formatDateToISO(endDate),
     };
   };
 

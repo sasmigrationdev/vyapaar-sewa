@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState } from 'react';
 import {
   Modal,
@@ -13,6 +14,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import DatePicker from '@/components/ui/DatePicker';
 import { useCategories } from '@/hooks/queries/useFinancial';
 import VoiceCaptureButton from './VoiceCaptureButton';
+import { FontFamily } from '@/constants/theme';
 
 interface AddTransactionModalProps {
   visible: boolean;
@@ -43,7 +45,7 @@ export default function AddTransactionModal({
   const [type, setType] = useState<'income' | 'expense'>('expense');
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(formatDateToISO(new Date()));
   const [description, setDescription] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
@@ -68,7 +70,7 @@ export default function AddTransactionModal({
     setType('expense');
     setAmount('');
     setCategoryId('');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(formatDateToISO(new Date()));
     setDescription('');
     setNotes('');
     setPaymentMethod('cash');
@@ -376,6 +378,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 14,
     fontSize: 15,
+    fontFamily: FontFamily.regular,
     color: '#0F172A',
     backgroundColor: '#F8FAFC',
   },

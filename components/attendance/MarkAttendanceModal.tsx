@@ -19,6 +19,7 @@ import {
   getWeekdayShortName,
   isWorkingDay,
 } from "@/lib/utils/workingDays.utils";
+import { buildLocalDateTime, dateFromStoredTimestamp, isValidClockTime, timeFromStoredTimestamp } from "@/lib/utils/date.utils";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,11 +30,13 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { Text } from "@/components/ui/Text";
+import { Colors, Spacing, BorderRadius, Shadows, StatusColors, FontFamily } from "@/constants/theme";
+import AlertModal, { AlertType, AlertButton } from "@/components/ui/AlertModal";
 import { useAlert } from "@/hooks/useAlert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -54,7 +57,65 @@ export default function MarkAttendanceModal({
 }: MarkAttendanceModalProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const { success, error, info, confirmDestructive } = useAlert();
+
+  // Success dialogs use the *global* (root) alert, shown only AFTER this feature
+  // modal has fully dismissed (see finishWithSuccess). Overlapping two RN modals
+  // in the same frame hangs iOS. Errors/confirmations, which keep this modal
+  // open, use the local in-modal alert below instead.
+  const { success: showGlobalSuccess } = useAlert();
+
+  // Local alert state.
+  //
+  // We deliberately do NOT use the global `useAlert()` here: that AlertModal is
+  // mounted once at the app root, and on iOS a root-level <Modal> cannot present
+  // on top of this feature <Modal> — it renders behind it (or not at all), so
+  // the delete-confirmation and success/error dialogs were invisible on iPhone,
+  // which made "mark" and "delete" appear to do nothing. Rendering our own
+  // AlertModal *inside* this Modal presents it on top correctly on iOS.
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    title: string;
+    message?: string;
+    type: AlertType;
+    buttons: AlertButton[];
+  }>({ visible: false, title: "", type: "info", buttons: [] });
+
+  const hideAlert = () => setAlertState((prev) => ({ ...prev, visible: false }));
+
+  const error = (title: string, message?: string, onOk?: () => void) =>
+    setAlertState({
+      visible: true,
+      title,
+      message,
+      type: "error",
+      buttons: [{ text: "OK", style: "default", onPress: onOk }],
+    });
+
+  const info = (title: string, message?: string, onOk?: () => void) =>
+    setAlertState({
+      visible: true,
+      title,
+      message,
+      type: "info",
+      buttons: [{ text: "OK", style: "default", onPress: onOk }],
+    });
+
+  const confirmDestructive = (
+    title: string,
+    message: string,
+    onConfirm: () => void
+  ) =>
+    setAlertState({
+      visible: true,
+      title,
+      message,
+      type: "error",
+      buttons: [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: onConfirm },
+      ],
+    });
+
   const { data: employees } = useAllUsers({
     role: "employee",
     organizationId: user?.organization_id || "",
@@ -84,15 +145,36 @@ export default function MarkAttendanceModal({
   const [searchTerm, setSearchTerm] = useState("");
   const [originalRecordId, setOriginalRecordId] = useState<string>("");
 
+  // The (employee, date) the record passed in via `existingRecord` actually
+  // belongs to. The date field stays editable while editing, so HR can open (say)
+  // today's record and then switch the picker to another day. When that happens we
+  // must NOT write the new day's times back onto the opened row — doing so
+  // rewrote today's check-in/check-out to a different date and made today's
+  // attendance disappear from the list. Comparing the current selection against
+  // this lets us route such a save to "mark attendance for that date" instead,
+  // leaving the original record untouched.
+  const [editingTarget, setEditingTarget] = useState<{
+    userId: string;
+    date: string;
+  } | null>(null);
+
   // Track if we've initialized from the existingRecord prop
   // This prevents the prefill effect from overwriting initial data
   const hasInitializedFromProp = useRef(false);
 
-  // Fetch break requests for existing record (including discovered records via date selection)
-  const { data: breakRequests } = useBreakRequestsByAttendance(
-    originalRecordId || existingRecord?.id || "",
-    { enabled: !!(originalRecordId || existingRecord?.id) }
-  );
+  // Tracks the (employee|date) combo we've already prefilled from the fetched
+  // record. The prefill effect runs again on every background refetch; without
+  // this guard it would re-apply the stored record time and clobber a time HR
+  // just picked — which is what made the field snap back to 05:30 (a
+  // UTC-midnight record shown in IST) right after selecting a real time.
+  const prefilledKeyRef = useRef<string>("");
+
+  // True once the admin has manually touched the time fields for the current
+  // (employee, date) selection. A background attendance refetch settling *after*
+  // they've typed must not re-run the prefill and clobber their entry — that
+  // async overwrite is what made a just-typed time snap to a 05:30-band value.
+  // Reset whenever the selection changes (modal open / employee / date).
+  const manuallyEditedRef = useRef(false);
 
   // Fetch attendance for selected employee + date combination
   // Always fetch when userId and date are present - this allows date changes to trigger refetch
@@ -107,31 +189,83 @@ export default function MarkAttendanceModal({
     }
   );
 
+  // True only while the form still points at the exact record that was opened
+  // for editing. The moment HR switches the employee or the date, this record is
+  // no longer the save target — the entry belongs to the newly selected day and
+  // must go through markMutation (find-or-create for that user + date) so the
+  // originally opened record (very often today's) is left exactly as it was.
+  const isEditingOpenedRecord =
+    !!existingRecord &&
+    !!editingTarget &&
+    editingTarget.userId === formData.userId &&
+    editingTarget.date === formData.date;
+
+  // The record the form is currently pointing at — either the row that was
+  // opened for editing, or the one discovered for the (employee, date) HR has
+  // since selected. Deleting a *previous* day's attendance goes through that
+  // second path: HR opens the modal fresh (or switches the date on an open one),
+  // picks the employee and the past date, and the record stored for that day
+  // becomes the delete target. Without it the Delete button only ever appeared
+  // for a row tapped in the day list, so an older day's attendance could be
+  // edited but never removed.
+  const targetRecord = useMemo<AttendanceRecord | undefined>(() => {
+    if (isEditingOpenedRecord && existingRecord) {
+      return existingRecord.id.startsWith("absent-") ? undefined : existingRecord;
+    }
+
+    // A stale result from the previously selected day is still in the cache
+    // while the new day's fetch is in flight — never offer that as the target.
+    if (isFetchingAttendance) return undefined;
+
+    const found = existingAttendanceForDate?.[0];
+    if (!found) return undefined;
+    // Synthetic "absent-" rows are placeholders, not stored attendance.
+    if (found.id.startsWith("absent-")) return undefined;
+    if (found.user_id !== formData.userId || found.date !== formData.date) {
+      return undefined;
+    }
+    return found as AttendanceRecord;
+  }, [
+    isEditingOpenedRecord,
+    existingRecord,
+    existingAttendanceForDate,
+    isFetchingAttendance,
+    formData.userId,
+    formData.date,
+  ]);
+
+  // Fetch break requests for the record currently on screen (the opened row, or
+  // one discovered by selecting an employee + date).
+  const breakRecordId = targetRecord?.id || originalRecordId || existingRecord?.id || "";
+  const { data: breakRequests } = useBreakRequestsByAttendance(breakRecordId, {
+    enabled: !!breakRecordId,
+  });
+
   // Reset and pre-fill form when modal opens or props change
   useEffect(() => {
     if (visible) {
+      // Fresh selection — the async prefill is allowed to populate until the
+      // admin types (see manuallyEditedRef).
+      manuallyEditedRef.current = false;
       if (existingRecord) {
         // Track the original record we're editing
         setOriginalRecordId(existingRecord.id);
         hasInitializedFromProp.current = true;
 
-        // Editing existing record
+        // Editing existing record. Derive dates in LOCAL tz to match the times
+        // (which render local), so check-in / check-out land on the right day.
         const checkInDate = existingRecord.check_in_time
-          ? new Date(existingRecord.check_in_time).toISOString().split("T")[0]
+          ? dateFromStoredTimestamp(existingRecord.check_in_time)
           : existingRecord.date;
         const checkOutDate = existingRecord.check_out_time
-          ? new Date(existingRecord.check_out_time).toISOString().split("T")[0]
+          ? dateFromStoredTimestamp(existingRecord.check_out_time)
           : checkInDate;
 
         setFormData({
           userId: existingRecord.user_id,
           date: checkInDate,
-          checkInTime: existingRecord.check_in_time
-            ? new Date(existingRecord.check_in_time).toTimeString().slice(0, 5)
-            : "",
-          checkOutTime: existingRecord.check_out_time
-            ? new Date(existingRecord.check_out_time).toTimeString().slice(0, 5)
-            : "",
+          checkInTime: timeFromStoredTimestamp(existingRecord.check_in_time),
+          checkOutTime: timeFromStoredTimestamp(existingRecord.check_out_time),
           checkOutDate: checkOutDate,
           useSeparateCheckOutDate: checkInDate !== checkOutDate,
           notes: existingRecord.notes || "",
@@ -140,9 +274,11 @@ export default function MarkAttendanceModal({
             : "",
           overtimeReason: existingRecord.overtime_reason || "",
         });
+        setEditingTarget({ userId: existingRecord.user_id, date: checkInDate });
       } else if (employeeId) {
         // Creating new record with pre-selected employee
         setOriginalRecordId("");
+        setEditingTarget(null);
         hasInitializedFromProp.current = false;
         setFormData({
           userId: employeeId,
@@ -179,26 +315,36 @@ export default function MarkAttendanceModal({
     // Skip if data is still loading
     if (isFetchingAttendance) return;
 
+    // Skip if the admin has already typed a time for this selection. A late
+    // refetch settling here would otherwise overwrite their entry with the
+    // stored (possibly 05:30-band) value — the "snaps back" bug.
+    if (manuallyEditedRef.current) return;
+
+    // Only prefill ONCE per (employee, date). Later background refetches re-run
+    // this effect; without this guard they'd re-apply the fetched record and
+    // overwrite a time HR has since picked (the "reverts to 05:30" bug).
+    const key = `${formData.userId}|${formData.date}`;
+    if (prefilledKeyRef.current === key) return;
+    prefilledKeyRef.current = key;
+
     // Check if we have attendance data for this combination
     if (existingAttendanceForDate && existingAttendanceForDate.length > 0) {
       // DATA FOUND - Prefill with fetched data
       const record = existingAttendanceForDate[0];
 
+      // Local-tz dates (match the local-rendered times) so check-out doesn't get
+      // pinned to the wrong day and pushed into the 00:00–05:30 band.
       const checkInDate = record.check_in_time
-        ? new Date(record.check_in_time).toISOString().split("T")[0]
+        ? dateFromStoredTimestamp(record.check_in_time)
         : record.date;
       const checkOutDate = record.check_out_time
-        ? new Date(record.check_out_time).toISOString().split("T")[0]
+        ? dateFromStoredTimestamp(record.check_out_time)
         : checkInDate;
 
       setFormData(prev => ({
         ...prev,  // Keep userId and date
-        checkInTime: record.check_in_time
-          ? new Date(record.check_in_time).toTimeString().slice(0, 5)
-          : "",
-        checkOutTime: record.check_out_time
-          ? new Date(record.check_out_time).toTimeString().slice(0, 5)
-          : "",
+        checkInTime: timeFromStoredTimestamp(record.check_in_time),
+        checkOutTime: timeFromStoredTimestamp(record.check_out_time),
         checkOutDate: checkOutDate,
         useSeparateCheckOutDate: checkInDate !== checkOutDate,
         notes: record.notes || "",
@@ -208,42 +354,40 @@ export default function MarkAttendanceModal({
 
       // Update tracking to reflect we're now editing this record
       setOriginalRecordId(record.id);
-    } else {
-      // NO DATA FOUND - Clear fields for new attendance entry
-      setFormData(prev => ({
-        ...prev,  // Keep userId and date
-        checkInTime: "",
-        checkOutTime: "",
-        checkOutDate: prev.date,
-        useSeparateCheckOutDate: false,
-        notes: "",
-        overtimeHours: "",
-        overtimeReason: "",
-      }));
-
-      // Clear the original record ID since we're creating new attendance
-      setOriginalRecordId("");
     }
+    // NO DATA FOUND: intentionally do nothing here. The employee/date change
+    // handlers already reset the form for a fresh entry. Clearing on this async
+    // query settle would wipe the times HR types in while the attendance fetch
+    // for a newly-selected (e.g. previous) date is still in flight — which is
+    // exactly why "marking time for a previous date" appeared broken.
   }, [formData.userId, formData.date, existingAttendanceForDate, isFetchingAttendance, existingRecord]);
+
+  // Close this modal, then show the success dialog only AFTER it has fully
+  // dismissed. The success alert is the root-level <Modal>; showing it while
+  // this feature <Modal> is still dismissing puts two stacked RN modals through
+  // a state change in the same frame, which hangs the UI on iOS. Deferring past
+  // the dismiss animation guarantees only one modal is ever on screen.
+  const finishWithSuccess = (message: string) => {
+    onClose();
+    resetForm();
+    setTimeout(() => {
+      showGlobalSuccess("Success", message);
+    }, 450);
+  };
 
   const markMutation = useMarkAttendance(user?.id || "", {
     onSuccess: async () => {
-      // The mutation hook handles cache invalidation automatically
-      success("Success", "Attendance marked successfully");
-      onClose();
-      resetForm();
+      finishWithSuccess("Attendance marked successfully");
     },
     onError: (err) => {
       error("Error", err.message || "Failed to mark attendance");
     },
   });
 
-  const updateMutation = useUpdateAttendance(formData.userId, {
+  // Pass the editor's (HR/admin) id so the hook notifies the *employee* being edited.
+  const updateMutation = useUpdateAttendance(user?.id || "", {
     onSuccess: async () => {
-      // The mutation hook handles cache invalidation automatically
-      success("Success", "Attendance updated successfully");
-      onClose();
-      resetForm();
+      finishWithSuccess("Attendance updated successfully");
     },
     onError: (err) => {
       error("Error", err.message || "Failed to update attendance");
@@ -252,10 +396,7 @@ export default function MarkAttendanceModal({
 
   const deleteMutation = useDeleteAttendance({
     onSuccess: async () => {
-      // The mutation hook handles cache invalidation automatically
-      success("Success", "Attendance deleted successfully");
-      onClose();
-      resetForm();
+      finishWithSuccess("Attendance deleted successfully");
     },
     onError: (err) => {
       error("Error", err.message || "Failed to delete attendance");
@@ -264,6 +405,7 @@ export default function MarkAttendanceModal({
 
   const resetForm = () => {
     setOriginalRecordId("");
+    setEditingTarget(null);
     hasInitializedFromProp.current = false;
     setFormData({
       userId: "",
@@ -293,6 +435,17 @@ export default function MarkAttendanceModal({
       error("Error", "Please enter check-in time");
       return;
     }
+    // Guard against an empty/garbage time slipping through (e.g. the picker
+    // never committed). Without this it would build a local-midnight Date and
+    // store 12:00 AM — the low end of the corrupt 00:00–05:30 band.
+    if (!isValidClockTime(formData.checkInTime)) {
+      error("Invalid Time", "Please pick a valid check-in time");
+      return;
+    }
+    if (formData.checkOutTime && !isValidClockTime(formData.checkOutTime)) {
+      error("Invalid Time", "Please pick a valid check-out time");
+      return;
+    }
 
     // Validate check-out time is not in the future
     if (formData.checkOutTime) {
@@ -300,15 +453,14 @@ export default function MarkAttendanceModal({
         ? formData.checkOutDate
         : formData.date;
 
-      const [checkOutHour, checkOutMinute] = formData.checkOutTime
-        .split(":")
-        .map(Number);
-      const checkOutDateTime = new Date(checkOutDateToUse);
-      checkOutDateTime.setHours(checkOutHour, checkOutMinute, 0, 0);
+      const checkOutDateTime = buildLocalDateTime(
+        checkOutDateToUse,
+        formData.checkOutTime
+      );
 
       const now = new Date();
 
-      if (checkOutDateTime > now) {
+      if (checkOutDateTime && checkOutDateTime > now) {
         error("Invalid Time", "Check-out time cannot be in the future");
         return;
       }
@@ -389,27 +541,38 @@ export default function MarkAttendanceModal({
   };
 
   const proceedWithSubmit = () => {
-    // Convert local time to UTC ISO format
-    const [checkInHour, checkInMinute] = formData.checkInTime.split(":");
-    const checkInDate = new Date(formData.date);
-    checkInDate.setHours(parseInt(checkInHour), parseInt(checkInMinute), 0, 0);
-    const checkInDateTime = checkInDate.toISOString();
+    // Convert the admin's local wall-clock entry to a UTC ISO instant. We build
+    // the Date straight from date + time parts (see buildLocalDateTime) rather
+    // than `new Date(date)` + setHours, so a back-dated entry stores exactly the
+    // time picked instead of drifting into the 00:00–05:30 IST band.
+    const checkInInstant = buildLocalDateTime(
+      formData.date,
+      formData.checkInTime
+    );
+    // buildLocalDateTime returns null for missing/invalid input. handleSubmit
+    // already validates, but guard here too so a bad value can never be saved
+    // as a bogus 00:00–05:30 instant.
+    if (!checkInInstant) {
+      error("Invalid Time", "Please pick a valid check-in time");
+      return;
+    }
+    const checkInDateTime = checkInInstant.toISOString();
 
     let checkOutDateTime: string | undefined;
     if (formData.checkOutTime) {
-      const [checkOutHour, checkOutMinute] = formData.checkOutTime.split(":");
       // Use separate check-out date if enabled, otherwise use check-in date
       const checkOutDateToUse = formData.useSeparateCheckOutDate
         ? formData.checkOutDate
         : formData.date;
-      const checkOutDate = new Date(checkOutDateToUse);
-      checkOutDate.setHours(
-        parseInt(checkOutHour),
-        parseInt(checkOutMinute),
-        0,
-        0
+      const checkOutInstant = buildLocalDateTime(
+        checkOutDateToUse,
+        formData.checkOutTime
       );
-      checkOutDateTime = checkOutDate.toISOString();
+      if (!checkOutInstant) {
+        error("Invalid Time", "Please pick a valid check-out time");
+        return;
+      }
+      checkOutDateTime = checkOutInstant.toISOString();
     }
 
     // Parse overtime hours - default to 0 if empty
@@ -418,8 +581,8 @@ export default function MarkAttendanceModal({
         ? parseFloat(formData.overtimeHours)
         : 0;
 
-    if (existingRecord) {
-      // Update existing record
+    if (isEditingOpenedRecord && existingRecord) {
+      // Update the record that was opened — same employee, same date.
       updateMutation.mutate({
         recordId: existingRecord.id,
         updates: {
@@ -434,7 +597,10 @@ export default function MarkAttendanceModal({
         },
       });
     } else {
-      // Create new record
+      // Either a brand-new entry, or an edit whose employee/date was changed.
+      // markAttendance resolves the row by (user_id, date), so it updates the
+      // record for the selected day if one exists and inserts otherwise —
+      // never touching the record this modal happened to be opened with.
       markMutation.mutate({
         userId: formData.userId,
         date: formData.date,
@@ -449,7 +615,11 @@ export default function MarkAttendanceModal({
   };
 
   const handleDelete = () => {
-    if (!existingRecord) return;
+    // Delete only ever applies to the record the form is currently showing —
+    // the opened row while it is still selected, otherwise the record stored for
+    // the (employee, date) now picked. Anything else would silently wipe another
+    // day's attendance (today's, in the common case).
+    if (!targetRecord) return;
 
     // Check for active or upcoming breaks before allowing deletion
     const now = new Date();
@@ -501,9 +671,9 @@ export default function MarkAttendanceModal({
     }
 
     // Calculate hours info for confirmation message
-    const hours = existingRecord.total_hours || 0;
+    const hours = targetRecord.total_hours || 0;
     const employeeName = selectedEmployee?.full_name || "this employee";
-    const recordDate = new Date(existingRecord.date).toLocaleDateString(
+    const recordDate = new Date(targetRecord.date).toLocaleDateString(
       "en-US",
       {
         weekday: "long",
@@ -519,7 +689,7 @@ export default function MarkAttendanceModal({
         `This will remove ${hours.toFixed(2)} hours from their record.\n\n` +
         `Monthly earnings will be automatically recalculated.`,
       () => {
-        deleteMutation.mutate({ recordId: existingRecord.id });
+        deleteMutation.mutate({ recordId: targetRecord.id });
       }
     );
   };
@@ -543,22 +713,19 @@ export default function MarkAttendanceModal({
   const hoursPreview = useMemo(() => {
     if (!formData.checkInTime || !formData.checkOutTime) return null;
 
-    const [checkInHour, checkInMinute] = formData.checkInTime
-      .split(":")
-      .map(Number);
-    const [checkOutHour, checkOutMinute] = formData.checkOutTime
-      .split(":")
-      .map(Number);
-
-    const checkInDate = new Date(formData.date);
-    checkInDate.setHours(checkInHour, checkInMinute, 0, 0);
+    const checkInDate = buildLocalDateTime(formData.date, formData.checkInTime);
 
     // Use separate check-out date if enabled
     const checkOutDateToUse = formData.useSeparateCheckOutDate
       ? formData.checkOutDate
       : formData.date;
-    const checkOutDate = new Date(checkOutDateToUse);
-    checkOutDate.setHours(checkOutHour, checkOutMinute, 0, 0);
+    const checkOutDate = buildLocalDateTime(
+      checkOutDateToUse,
+      formData.checkOutTime
+    );
+
+    // Either part invalid -> no preview (the form validation blocks submit).
+    if (!checkInDate || !checkOutDate) return null;
 
     const diffMs = checkOutDate.getTime() - checkInDate.getTime();
     const grossHours = diffMs / (1000 * 60 * 60);
@@ -626,7 +793,7 @@ export default function MarkAttendanceModal({
               {existingRecord ? "Edit Attendance" : "Mark Attendance"}
             </Text>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={24} color="#64748B" />
+              <Ionicons name="close" size={24} color={Colors.gray500} />
             </TouchableOpacity>
           </View>
 
@@ -659,7 +826,7 @@ export default function MarkAttendanceModal({
                     <MaterialCommunityIcons
                       name="account-outline"
                       size={20}
-                      color="#64748B"
+                      color={Colors.gray500}
                     />
                     <Text style={styles.dropdownButtonText}>
                       {selectedEmployee
@@ -678,7 +845,7 @@ export default function MarkAttendanceModal({
                       <MaterialCommunityIcons
                         name="account-outline"
                         size={20}
-                        color="#64748B"
+                        color={Colors.gray500}
                       />
                       <Text
                         style={[
@@ -695,20 +862,20 @@ export default function MarkAttendanceModal({
                           showEmployeeDropdown ? "chevron-up" : "chevron-down"
                         }
                         size={20}
-                        color="#64748B"
+                        color={Colors.gray500}
                       />
                     </TouchableOpacity>
 
                     {showEmployeeDropdown && (
                       <View style={styles.dropdown}>
                         <View style={styles.searchBox}>
-                          <Ionicons name="search" size={18} color="#64748B" />
+                          <Ionicons name="search" size={18} color={Colors.gray500} />
                           <TextInput
                             style={styles.searchInput}
                             placeholder="Search employee..."
                             value={searchTerm}
                             onChangeText={setSearchTerm}
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textTertiary}
                           />
                         </View>
                         <ScrollView
@@ -722,10 +889,25 @@ export default function MarkAttendanceModal({
                               key={employee.id}
                               style={styles.dropdownItem}
                               onPress={() => {
-                                setFormData({
-                                  ...formData,
+                                // Reset the entry fields when switching employee so
+                                // a late attendance refetch can't overwrite times
+                                // entered for the newly-selected person.
+                                manuallyEditedRef.current = false;
+                                setFormData((prev) => ({
+                                  ...prev,
                                   userId: employee.id,
-                                });
+                                  checkInTime: "",
+                                  checkOutTime: "",
+                                  useSeparateCheckOutDate: false,
+                                  notes: "",
+                                  overtimeHours: "",
+                                  overtimeReason: "",
+                                }));
+                                setOriginalRecordId("");
+                                // Same reason as the date picker: the fields were
+                                // cleared, so this (employee, date) must be
+                                // allowed to prefill again.
+                                prefilledKeyRef.current = "";
                                 setShowEmployeeDropdown(false);
                                 setSearchTerm("");
                               }}
@@ -750,9 +932,29 @@ export default function MarkAttendanceModal({
             <DatePicker
               value={formData.date}
               onChange={(date) => {
-                setFormData({ ...formData, date });
+                // Reset the entry for the newly-selected date up-front. Doing the
+                // reset here (rather than in the async prefill effect) means a
+                // late attendance refetch can't wipe times HR enters for this date.
+                manuallyEditedRef.current = false;
+                setFormData((prev) => ({
+                  ...prev,
+                  date,
+                  checkInTime: "",
+                  checkOutTime: "",
+                  checkOutDate: date,
+                  useSeparateCheckOutDate: false,
+                  notes: "",
+                  overtimeHours: "",
+                  overtimeReason: "",
+                }));
+                setOriginalRecordId("");
                 // Reset the initialization flag to allow prefilling for the new date
                 hasInitializedFromProp.current = false;
+                // Allow the prefill to run again for this (employee, date). The
+                // fields were just cleared, so returning to a date visited
+                // earlier in this session must re-load its stored record instead
+                // of showing an empty form.
+                prefilledKeyRef.current = "";
               }}
               label="Date"
               required
@@ -762,7 +964,7 @@ export default function MarkAttendanceModal({
             {/* Loading indicator while fetching attendance data */}
             {isFetchingAttendance && formData.userId && formData.date && (
               <View style={styles.loadingCard}>
-                <ActivityIndicator size="small" color="#6366F1" />
+                <ActivityIndicator size="small" color={Colors.indigo} />
                 <Text style={styles.loadingText}>Checking existing attendance...</Text>
               </View>
             )}
@@ -770,24 +972,26 @@ export default function MarkAttendanceModal({
             {/* Check-in Time */}
             <TimePicker
               value={formData.checkInTime}
-              onChange={(time) =>
-                setFormData({ ...formData, checkInTime: time })
-              }
+              onChange={(time) => {
+                manuallyEditedRef.current = true;
+                setFormData((prev) => ({ ...prev, checkInTime: time }));
+              }}
               label="Check-in Time"
               required
               iconName="log-in-outline"
-              iconColor="#10B981"
+              iconColor={Colors.success}
             />
 
             {/* Check-out Time */}
             <TimePicker
               value={formData.checkOutTime}
-              onChange={(time) =>
-                setFormData({ ...formData, checkOutTime: time })
-              }
+              onChange={(time) => {
+                manuallyEditedRef.current = true;
+                setFormData((prev) => ({ ...prev, checkOutTime: time }));
+              }}
               label="Check-out Time"
               iconName="log-out-outline"
-              iconColor="#EF4444"
+              iconColor={Colors.error}
             />
 
             {/* Different Check-out Date Toggle */}
@@ -814,7 +1018,7 @@ export default function MarkAttendanceModal({
                     }
                     size={22}
                     color={
-                      formData.useSeparateCheckOutDate ? "#6366F1" : "#94A3B8"
+                      formData.useSeparateCheckOutDate ? Colors.indigo : Colors.textTertiary
                     }
                   />
                   <Text style={styles.toggleText}>
@@ -824,7 +1028,7 @@ export default function MarkAttendanceModal({
                 <Ionicons
                   name="information-circle-outline"
                   size={18}
-                  color="#94A3B8"
+                  color={Colors.textTertiary}
                 />
               </TouchableOpacity>
             )}
@@ -848,7 +1052,7 @@ export default function MarkAttendanceModal({
                 <MaterialCommunityIcons
                   name="coffee-outline"
                   size={20}
-                  color="#F59E0B"
+                  color={Colors.warning}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.previewLabel}>
@@ -878,7 +1082,7 @@ export default function MarkAttendanceModal({
                     }
                     size={20}
                     color={
-                      hoursPreview.regularHours < 0 ? "#EF4444" : "#6366F1"
+                      hoursPreview.regularHours < 0 ? Colors.error : Colors.indigo
                     }
                   />
                   <View style={{ flex: 1 }}>
@@ -903,7 +1107,7 @@ export default function MarkAttendanceModal({
                     <MaterialCommunityIcons
                       name="clock-plus-outline"
                       size={20}
-                      color="#8B5CF6"
+                      color={Colors.purple}
                     />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.previewLabel}>Overtime Hours</Text>
@@ -920,7 +1124,7 @@ export default function MarkAttendanceModal({
                     <MaterialCommunityIcons
                       name="sigma"
                       size={20}
-                      color="#10B981"
+                      color={Colors.success}
                     />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.previewLabel}>
@@ -941,7 +1145,7 @@ export default function MarkAttendanceModal({
                 <MaterialCommunityIcons
                   name="clock-plus-outline"
                   size={20}
-                  color="#8B5CF6"
+                  color={Colors.purple}
                 />
                 <Text style={styles.overtimeSectionTitle}>Overtime</Text>
               </View>
@@ -956,7 +1160,7 @@ export default function MarkAttendanceModal({
                   <MaterialCommunityIcons
                     name="clock-outline"
                     size={20}
-                    color="#64748B"
+                    color={Colors.gray500}
                   />
                   <TextInput
                     style={styles.input}
@@ -978,7 +1182,7 @@ export default function MarkAttendanceModal({
                       }
                     }}
                     keyboardType="decimal-pad"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={Colors.textTertiary}
                   />
                   <Text style={styles.inputSuffix}>hrs</Text>
                 </View>
@@ -993,7 +1197,7 @@ export default function MarkAttendanceModal({
                       <MaterialCommunityIcons
                         name="text"
                         size={20}
-                        color="#64748B"
+                        color={Colors.gray500}
                       />
                       <TextInput
                         style={styles.input}
@@ -1002,7 +1206,7 @@ export default function MarkAttendanceModal({
                         onChangeText={(text) =>
                           setFormData({ ...formData, overtimeReason: text })
                         }
-                        placeholderTextColor="#94A3B8"
+                        placeholderTextColor={Colors.textTertiary}
                       />
                     </View>
                   </View>
@@ -1016,7 +1220,7 @@ export default function MarkAttendanceModal({
                   <MaterialCommunityIcons
                     name="calendar-week"
                     size={16}
-                    color="#64748B"
+                    color={Colors.gray500}
                   />
                   <Text style={styles.workingDaysLabel}>Working Days:</Text>
                 </View>
@@ -1035,7 +1239,7 @@ export default function MarkAttendanceModal({
             {/* Off Day Error */}
             {!isSelectedDateWorkingDay && selectedEmployee && (
               <View style={styles.errorCard}>
-                <Ionicons name="close-circle" size={20} color="#EF4444" />
+                <Ionicons name="close-circle" size={20} color={Colors.error} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.errorTitle}>
                     Off Day - Cannot Mark Attendance
@@ -1055,7 +1259,7 @@ export default function MarkAttendanceModal({
                 <MaterialCommunityIcons
                   name="note-text-outline"
                   size={20}
-                  color="#64748B"
+                  color={Colors.gray500}
                   style={styles.textAreaIcon}
                 />
                 <TextInput
@@ -1068,7 +1272,7 @@ export default function MarkAttendanceModal({
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={Colors.textTertiary}
                 />
               </View>
             </View>
@@ -1086,23 +1290,26 @@ export default function MarkAttendanceModal({
             >
               {isLoading &&
               (markMutation.isPending || updateMutation.isPending) ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={Colors.textInverse} />
               ) : (
                 <>
                   <Ionicons
-                    name={existingRecord ? "checkmark-circle" : "add-circle"}
+                    name={isEditingOpenedRecord ? "checkmark-circle" : "add-circle"}
                     size={20}
-                    color="#FFFFFF"
+                    color={Colors.textInverse}
                   />
                   <Text style={styles.submitButtonText}>
-                    {existingRecord ? "Update Attendance" : "Mark Attendance"}
+                    {isEditingOpenedRecord
+                      ? "Update Attendance"
+                      : "Mark Attendance"}
                   </Text>
                 </>
               )}
             </TouchableOpacity>
 
-            {/* Delete Button - Only show when editing existing record */}
-            {existingRecord && !existingRecord.id.startsWith("absent-") && (
+            {/* Delete Button - shown whenever the selected employee + date has a
+                stored record, so a previous day's attendance can be removed too. */}
+            {targetRecord && (
               <TouchableOpacity
                 style={[
                   styles.deleteButton,
@@ -1113,10 +1320,10 @@ export default function MarkAttendanceModal({
                 activeOpacity={0.8}
               >
                 {isLoading && deleteMutation.isPending ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={Colors.textInverse} />
                 ) : (
                   <>
-                    <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
+                    <Ionicons name="trash-outline" size={20} color={Colors.textInverse} />
                     <Text style={styles.deleteButtonText}>
                       Delete Attendance
                     </Text>
@@ -1128,6 +1335,17 @@ export default function MarkAttendanceModal({
         </View>
       </View>
       </KeyboardAvoidingView>
+
+      {/* Local alert — rendered inside this Modal so it presents on top of the
+          feature modal on iOS (a root-level alert Modal renders behind it). */}
+      <AlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        type={alertState.type}
+        buttons={alertState.buttons}
+        onClose={hideAlert}
+      />
     </Modal>
   );
 }
@@ -1142,30 +1360,30 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   modalContainer: {
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: BorderRadius["3xl"],
+    borderTopRightRadius: BorderRadius["3xl"],
     height: "90%",
   },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 24,
-    paddingVertical: 20,
+    paddingHorizontal: Spacing["2xl"],
+    paddingVertical: Spacing.xl,
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
+    borderBottomColor: Colors.border,
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: "700",
-    color: "#0F172A",
+    color: Colors.text,
   },
   closeButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "#F1F5F9",
+    backgroundColor: Colors.gray100,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -1173,35 +1391,36 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   modalContentContainer: {
-    padding: 24,
+    padding: Spacing["2xl"],
   },
   inputGroup: {
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   label: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#334155",
-    marginBottom: 8,
+    color: Colors.text,
+    marginBottom: Spacing.sm,
   },
   required: {
-    color: "#EF4444",
+    color: Colors.error,
   },
   inputWrapper: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: BorderRadius.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md + 2,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    gap: 12,
+    borderColor: Colors.border,
+    gap: Spacing.md,
   },
   input: {
     flex: 1,
     fontSize: 15,
-    color: "#0F172A",
+    fontFamily: FontFamily.regular,
+    color: Colors.text,
   },
   textAreaWrapper: {
     alignItems: "flex-start",
@@ -1216,84 +1435,85 @@ const styles = StyleSheet.create({
   dropdownButton: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    backgroundColor: Colors.backgroundSecondary,
+    borderRadius: BorderRadius.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md + 2,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    gap: 12,
+    borderColor: Colors.border,
+    gap: Spacing.md,
   },
   dropdownButtonText: {
     flex: 1,
     fontSize: 15,
-    color: "#0F172A",
+    color: Colors.text,
   },
   dropdownPlaceholder: {
-    color: "#94A3B8",
+    color: Colors.textTertiary,
   },
   dropdownButtonDisabled: {
-    backgroundColor: "#F1F5F9",
+    backgroundColor: Colors.gray100,
     opacity: 0.7,
   },
   dropdown: {
-    marginTop: 8,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
+    marginTop: Spacing.sm,
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: Colors.border,
     maxHeight: 250,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 5,
+    ...Shadows.lg,
   },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
-    padding: 12,
+    padding: Spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
-    gap: 8,
+    borderBottomColor: Colors.border,
+    gap: Spacing.sm,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
-    color: "#0F172A",
+    fontFamily: FontFamily.regular,
+    color: Colors.text,
   },
   dropdownList: {
     maxHeight: 200,
   },
   dropdownItem: {
-    padding: 12,
+    padding: Spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
+    borderBottomColor: Colors.gray100,
   },
   dropdownItemName: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#0F172A",
+    color: Colors.text,
     marginBottom: 2,
   },
   dropdownItemId: {
     fontSize: 13,
-    color: "#64748B",
+    color: Colors.gray500,
   },
   submitButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#6366F1",
-    paddingVertical: 16,
-    borderRadius: 12,
-    marginTop: 8,
-    gap: 8,
-    shadowColor: "#6366F1",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: Colors.indigo,
+    paddingVertical: Spacing.lg,
+    borderRadius: BorderRadius.lg,
+    marginTop: Spacing.sm,
+    gap: Spacing.sm,
+    ...Platform.select({
+      ios: {
+        shadowColor: Colors.indigo,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+    }),
   },
   submitButtonDisabled: {
     opacity: 0.6,
@@ -1301,22 +1521,26 @@ const styles = StyleSheet.create({
   submitButtonText: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: Colors.textInverse,
   },
   deleteButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#EF4444",
-    paddingVertical: 16,
-    borderRadius: 12,
-    marginTop: 12,
-    gap: 8,
-    shadowColor: "#EF4444",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: Colors.error,
+    paddingVertical: Spacing.lg,
+    borderRadius: BorderRadius.lg,
+    marginTop: Spacing.md,
+    gap: Spacing.sm,
+    ...Platform.select({
+      ios: {
+        shadowColor: Colors.error,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+    }),
   },
   deleteButtonDisabled: {
     opacity: 0.6,
@@ -1324,39 +1548,39 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: Colors.textInverse,
   },
   previewCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 12,
-    marginBottom: 20,
+    gap: Spacing.md,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.lg,
+    marginBottom: Spacing.xl,
   },
   previewCardSuccess: {
-    backgroundColor: "#EEF2FF",
+    backgroundColor: Colors.indigoLight,
     borderWidth: 1,
-    borderColor: "#C7D2FE",
+    borderColor: StatusColors.info.border,
   },
   previewCardError: {
-    backgroundColor: "#FEE2E2",
+    backgroundColor: StatusColors.rejected.background,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: StatusColors.rejected.border,
   },
   previewLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#64748B",
+    color: Colors.gray500,
     marginBottom: 4,
   },
   previewValue: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#6366F1",
+    color: Colors.indigo,
   },
   previewValueError: {
-    color: "#EF4444",
+    color: Colors.error,
   },
   hoursBreakdownContainer: {
     marginBottom: 20,
@@ -1365,197 +1589,197 @@ const styles = StyleSheet.create({
   breakInfoCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#FEF3C7",
+    gap: Spacing.md,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.lg,
+    backgroundColor: StatusColors.pending.background,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: StatusColors.pending.border,
   },
   breakValue: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#92400E",
+    color: StatusColors.pending.text,
   },
   workingDaysInfo: {
-    backgroundColor: "#F8FAFC",
-    padding: 14,
-    borderRadius: 12,
-    marginBottom: 16,
+    backgroundColor: Colors.backgroundSecondary,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.lg,
+    marginBottom: Spacing.lg,
   },
   workingDaysHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginBottom: 10,
+    gap: Spacing.xs + 2,
+    marginBottom: Spacing.sm + 2,
   },
   workingDaysLabel: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#64748B",
+    color: Colors.gray500,
   },
   workingDaysList: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: Spacing.xs + 2,
   },
   workingDayChip: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.xs + 1,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: Colors.border,
   },
   workingDayText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: Colors.text,
   },
   warningCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#FEF3C7",
-    padding: 14,
-    borderRadius: 12,
+    gap: Spacing.md,
+    backgroundColor: StatusColors.pending.background,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    marginBottom: 20,
+    borderColor: StatusColors.pending.border,
+    marginBottom: Spacing.xl,
   },
   warningTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#92400E",
+    color: StatusColors.pending.text,
     marginBottom: 2,
   },
   warningText: {
     fontSize: 12,
-    color: "#78350F",
+    color: StatusColors.pending.text,
   },
   errorCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#FEE2E2",
-    padding: 14,
-    borderRadius: 12,
+    gap: Spacing.md,
+    backgroundColor: StatusColors.rejected.background,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
-    borderColor: "#FECACA",
-    marginBottom: 20,
+    borderColor: StatusColors.rejected.border,
+    marginBottom: Spacing.xl,
   },
   errorTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#991B1B",
+    color: StatusColors.rejected.text,
     marginBottom: 2,
   },
   errorText: {
     fontSize: 12,
-    color: "#991B1B",
+    color: StatusColors.rejected.text,
   },
   checkOutDateToggle: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#F8FAFC",
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 20,
+    backgroundColor: Colors.backgroundSecondary,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md + 2,
+    marginBottom: Spacing.xl,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: Colors.border,
   },
   toggleLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: Spacing.sm + 2,
   },
   toggleText: {
     fontSize: 14,
     fontWeight: "500",
-    color: "#334155",
+    color: Colors.text,
   },
   overtimeSection: {
-    backgroundColor: "#FAF5FF",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 20,
+    backgroundColor: Colors.purpleLight,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.lg,
+    marginBottom: Spacing.xl,
     borderWidth: 1,
-    borderColor: "#E9D5FF",
+    borderColor: StatusColors.overtime.border,
   },
   overtimeSectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   overtimeSectionTitle: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#6B21A8",
+    color: StatusColors.overtime.text,
   },
   inputSuffix: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#64748B",
-    marginLeft: 8,
+    color: Colors.gray500,
+    marginLeft: Spacing.sm,
   },
   overtimeInfoCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#FAF5FF",
-    padding: 14,
-    borderRadius: 10,
+    gap: Spacing.md,
+    backgroundColor: Colors.purpleLight,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.md + 2,
     borderWidth: 1,
-    borderColor: "#E9D5FF",
-    marginTop: 8,
+    borderColor: StatusColors.overtime.border,
+    marginTop: Spacing.sm,
   },
   overtimeValue: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#8B5CF6",
+    color: Colors.purple,
   },
   totalHoursCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#ECFDF5",
-    padding: 14,
-    borderRadius: 10,
+    gap: Spacing.md,
+    backgroundColor: StatusColors.approved.background,
+    padding: Spacing.md + 2,
+    borderRadius: BorderRadius.md + 2,
     borderWidth: 1,
-    borderColor: "#A7F3D0",
-    marginTop: 8,
+    borderColor: StatusColors.approved.border,
+    marginTop: Spacing.sm,
   },
   totalValue: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#10B981",
+    color: Colors.success,
   },
   labelRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: Spacing.xs + 2,
   },
   labelHint: {
     fontSize: 11,
     fontWeight: "500",
-    color: "#8B5CF6",
+    color: Colors.purple,
   },
   loadingCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#EEF2FF",
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 20,
+    gap: Spacing.md,
+    backgroundColor: Colors.indigoLight,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md + 2,
+    marginBottom: Spacing.xl,
     borderWidth: 1,
-    borderColor: "#C7D2FE",
+    borderColor: StatusColors.info.border,
   },
   loadingText: {
     fontSize: 13,
     fontWeight: "500",
-    color: "#6366F1",
+    color: Colors.indigo,
   },
 });

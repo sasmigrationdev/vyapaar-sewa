@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import type {
   PayrollPeriod,
@@ -74,8 +75,8 @@ export const payrollMutations = {
       // Calculate start and end dates for the month
       const startDate = new Date(params.year, params.month - 1, 1);
       const endDate = new Date(params.year, params.month, 0);
-      const startDateStr = startDate.toISOString().split('T')[0];
-      const endDateStr = endDate.toISOString().split('T')[0];
+      const startDateStr = formatDateToISO(startDate);
+      const endDateStr = formatDateToISO(endDate);
 
       // For each employee, calculate attendance and create salary record
       for (const employee of employees || []) {

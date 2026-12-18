@@ -15,7 +15,10 @@ export const useAutoRejectExpiredBreaksForOrg = (organizationId: string, hrUserI
     }
   );
   
-  const rejectMutation = useRejectBreakRequest(hrUserId, {
+  // Destructure the stable `mutate` fn (and `isPending`). Depending on the
+  // whole mutation object would re-run the effect below on every render,
+  // because its identity changes each time the mutation lifecycle flips.
+  const { mutate: rejectBreak, isPending } = useRejectBreakRequest(hrUserId, {
     onSuccess: () => {
       // Refetch after successful rejection to update the list
       refetch();
@@ -52,15 +55,15 @@ export const useAutoRejectExpiredBreaksForOrg = (organizationId: string, hrUserI
       processedRequestsRef.current.add(req.id);
 
       // Reject with automatic system note
-      rejectMutation.mutate({
+      rejectBreak({
         breakRequestId: req.id,
         reviewerNotes: 'Automatically rejected: Break request expired (not approved before start time)',
       });
     });
-  }, [breakRequests, rejectMutation]);
+  }, [breakRequests, rejectBreak]);
 
   return {
-    isProcessing: rejectMutation.isPending,
+    isProcessing: isPending,
   };
 };
 

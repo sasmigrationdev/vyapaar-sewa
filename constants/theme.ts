@@ -1,12 +1,12 @@
 /**
- * VYAPAAR SEVA Design System
+ * VYAPAAR SEWA Design System
  * Indian Flag inspired color palette with professional, clean aesthetics
  * Colors: Saffron, White, Green, Navy Blue (Ashoka Chakra)
  */
 
 import { Platform } from "react-native";
 
-// Indian Flag Color Palette - VYAPAAR SEVA
+// Indian Flag Color Palette - VYAPAAR SEWA
 export const Colors = {
   // Primary - Saffron/Orange (Kesari) - Main brand color
   primary: "#FF9933",
@@ -52,6 +52,22 @@ export const Colors = {
   info: "#3B82F6",
   infoLight: "#60A5FA",
   infoDark: "#2563EB",
+
+  // Cyan - For breaks/secondary accents
+  cyan: "#0891B2",
+  cyanLight: "#CFFAFE",
+
+  // Purple - For overtime/premium features
+  purple: "#8B5CF6",
+  purpleLight: "#FAF5FF",
+
+  // Indigo - For search/discovery
+  indigo: "#6366F1",
+  indigoLight: "#EEF2FF",
+
+  // Pink - For leave/vacation features
+  pink: "#EC4899",
+  pinkLight: "#FCE7F3",
 
   // Neutral/Gray
   gray50: "#F9FAFB",
@@ -230,6 +246,20 @@ export const Typography = {
     textTransform: "uppercase" as const,
     letterSpacing: 0.5,
   },
+
+  // Input text style - use for TextInput components
+  // Android ignores fontWeight on TextInput, so we must use fontFamily
+  inputText: {
+    fontFamily: "FunnelSans_400Regular",
+    fontSize: 16,
+    color: Colors.text,
+  },
+
+  inputTextMedium: {
+    fontFamily: "FunnelSans_500Medium",
+    fontSize: 16,
+    color: Colors.text,
+  },
 };
 
 // Spacing Scale
@@ -249,6 +279,7 @@ export const Spacing = {
 // Border Radius
 export const BorderRadius = {
   none: 0,
+  xs: 6,
   sm: 4,
   md: 8,
   lg: 12,
@@ -309,13 +340,16 @@ export const Shadows = {
     elevation: 2,
   },
   // Colored shadow for primary buttons
-  primary: {
-    shadowColor: "#FF9933",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
-  },
+  primary: Platform.select({
+    ios: {
+      shadowColor: "#FF9933",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.25,
+      shadowRadius: 8,
+    },
+    android: { elevation: 4 },
+    default: { elevation: 4 },
+  }),
   // Inner glow effect
   inner: {
     shadowColor: "#000",
@@ -369,6 +403,24 @@ export const StatusColors = {
     border: "#FECACA",
     text: "#991B1B",
     icon: Colors.error, // #EF4444
+  },
+  overtime: {
+    background: Colors.purpleLight, // #FAF5FF
+    border: "#E9D5FF",
+    text: "#6B21A8",
+    icon: Colors.purple, // #8B5CF6
+  },
+  info: {
+    background: "#DBEAFE",
+    border: "#93C5FD",
+    text: "#1E40AF",
+    icon: Colors.info, // #3B82F6
+  },
+  break: {
+    background: Colors.cyanLight, // #CFFAFE
+    border: "#A5F3FC",
+    text: "#0E7490",
+    icon: Colors.cyan, // #0891B2
   },
 };
 
@@ -484,11 +536,16 @@ export const ButtonStyles = {
     borderRadius: BorderRadius.lg,
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.xl,
-    shadowColor: Colors.success,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: Colors.success,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.25,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+      default: { elevation: 4 },
+    }),
   },
 
   // Danger button - destructive actions
@@ -531,4 +588,14 @@ export const AnimationPresets = {
 
   // Fade timing
   fadeDuration: 200,
+
+  // Haptic feedback enabled
+  hapticEnabled: true,
+};
+
+// Press Opacity constants for consistent interaction feedback
+export const PressOpacity = {
+  primary: 0.8, // Primary actions (buttons)
+  secondary: 0.7, // Cards/list items
+  subtle: 0.6, // Icon buttons
 };

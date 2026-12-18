@@ -21,8 +21,9 @@ import { useHRAddManualBreak } from '@/hooks/mutations/useBreakRequestMutations'
 import { useBreaksByDate } from '@/hooks/queries/useBreakRequests';
 import TimePicker from '@/components/ui/TimePicker';
 import DatePicker from '@/components/ui/DatePicker';
-import { formatDate } from '@/lib/utils/date.utils';
+import { formatDateToISO, formatDate } from '@/lib/utils/date.utils';
 import { AttendanceBreak } from '@/lib/types';
+import { FontFamily } from '@/constants/theme';
 
 interface AddBreakForEmployeeModalProps {
   visible: boolean;
@@ -44,7 +45,7 @@ export default function AddBreakForEmployeeModal({
   const [selectedDateString, setSelectedDateString] = useState<string>(() => {
     // Always default to today's date (latest date)
     const date = new Date();
-    return date.toISOString().split('T')[0];
+    return formatDateToISO(date);
   });
   const [breakStartTime, setBreakStartTime] = useState('');
   const [breakEndTime, setBreakEndTime] = useState('');
@@ -120,7 +121,7 @@ export default function AddBreakForEmployeeModal({
   useEffect(() => {
     if (visible) {
       // Reset to today's date when modal opens
-      setSelectedDateString(new Date().toISOString().split('T')[0]);
+      setSelectedDateString(formatDateToISO(new Date()));
     }
   }, [visible]);
 
@@ -804,6 +805,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
+    fontFamily: FontFamily.regular,
     color: '#0F172A',
   },
   selectedEmployeeCard: {
@@ -1009,11 +1011,15 @@ const styles = StyleSheet.create({
   },
   assignButton: {
     backgroundColor: '#F59E0B',
-    shadowColor: '#F59E0B',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#F59E0B',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+    }),
   },
   assignButtonDisabled: {
     opacity: 0.5,

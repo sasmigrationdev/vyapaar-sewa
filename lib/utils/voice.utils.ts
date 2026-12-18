@@ -4,6 +4,7 @@
  * Helper functions for audio file processing, formatting, and validation.
  */
 
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -237,26 +238,32 @@ export function formatVoiceDate(dateString: string): string {
   const lowerDate = dateString.toLowerCase().trim();
 
   if (lowerDate === 'today' || lowerDate === 'आज') {
-    return today.toISOString().split('T')[0];
+    return formatDateToISO(today);
   }
 
   if (lowerDate === 'yesterday' || lowerDate === 'कल') {
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
-    return yesterday.toISOString().split('T')[0];
+    return formatDateToISO(yesterday);
   }
 
   // Try parsing as ISO date
   try {
-    const parsed = new Date(dateString);
+    const trimmed = dateString.trim();
+    // A plain YYYY-MM-DD is already a calendar date: return it as-is
+    // (new Date('YYYY-MM-DD') is UTC midnight, so re-formatting could shift it).
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const parsed = new Date(trimmed);
     if (!isNaN(parsed.getTime())) {
-      return parsed.toISOString().split('T')[0];
+      return formatDateToISO(parsed);
     }
   } catch {
     // Fall back to today if parsing fails
   }
 
-  return today.toISOString().split('T')[0];
+  return formatDateToISO(today);
 }
 
 /**

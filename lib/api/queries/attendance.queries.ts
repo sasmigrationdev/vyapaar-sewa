@@ -1,5 +1,6 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
-import { AttendanceRecord, AttendanceWithUser } from '@/lib/types';
+import { AttendanceRecord, AttendanceWithUser, YearFilter, MonthFilter } from '@/lib/types';
 
 export const attendanceQueries = {
   /**
@@ -47,8 +48,8 @@ export const attendanceQueries = {
    * Fetch monthly attendance summary
    */
   getMonthlyAttendanceSummary: async (userId: string, month: number, year: number) => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from('attendance_records')
@@ -224,12 +225,12 @@ export const attendanceQueries = {
     // Current month boundaries
     const currentYear = today.getFullYear();
     const currentMonth = today.getMonth();
-    const monthStart = new Date(currentYear, currentMonth, 1).toISOString().split('T')[0];
-    const monthEnd = new Date(currentYear, currentMonth + 1, 0).toISOString().split('T')[0];
+    const monthStart = formatDateToISO(new Date(currentYear, currentMonth, 1));
+    const monthEnd = formatDateToISO(new Date(currentYear, currentMonth + 1, 0));
 
     // Week boundaries
-    const weekStart = monday.toISOString().split('T')[0];
-    const weekEnd = sunday.toISOString().split('T')[0];
+    const weekStart = formatDateToISO(monday);
+    const weekEnd = formatDateToISO(sunday);
 
     // Use the later start date and earlier end date to get intersection
     const startDate = weekStart > monthStart ? weekStart : monthStart;
@@ -279,12 +280,12 @@ export const attendanceQueries = {
     // Current month boundaries
     const currentYear = today.getFullYear();
     const currentMonth = today.getMonth();
-    const monthStart = new Date(currentYear, currentMonth, 1).toISOString().split('T')[0];
-    const monthEnd = new Date(currentYear, currentMonth + 1, 0).toISOString().split('T')[0];
+    const monthStart = formatDateToISO(new Date(currentYear, currentMonth, 1));
+    const monthEnd = formatDateToISO(new Date(currentYear, currentMonth + 1, 0));
 
     // Week boundaries
-    const weekStart = monday.toISOString().split('T')[0];
-    const weekEnd = sunday.toISOString().split('T')[0];
+    const weekStart = formatDateToISO(monday);
+    const weekEnd = formatDateToISO(sunday);
 
     // Use the later start date and earlier end date to get intersection
     const startDate = weekStart > monthStart ? weekStart : monthStart;
@@ -462,5 +463,145 @@ export const attendanceQueries = {
     });
 
     return result as AttendanceWithUser[];
+  },
+
+  /**
+   * Get attendance records by year and month filter
+   * Supports "all" filter for both year and month
+   */
+  getAttendanceByYearMonth: async (params: {
+    userId: string;
+    year: YearFilter;
+    month: MonthFilter;
+    page?: number;
+    pageSize?: number;
+  }): Promise<{ records: AttendanceRecord[]; totalCount: number; hasMore: boolean }> => {
+    const { userId, year, month, page = 1, pageSize = 50 } = params;
+
+    let query = supabase
+      .from('attendance_records')
+      .select('*', { count: 'exact' })
+      .eq('user_id', userId);
+
+    // Apply date filters if not "all"
+    if (year !== 'all') {
+      if (month !== 'all') {
+        // Specific month
+        const startDate = formatDateToISO(new Date(year, month, 1));
+        const endDate = formatDateToISO(new Date(year, month + 1, 0));
+        query = query.gte('date', startDate).lte('date', endDate);
+      } else {
+        // Full year
+        const startDate = formatDateToISO(new Date(year, 0, 1));
+        const endDate = formatDateToISO(new Date(year, 11, 31));
+        query = query.gte('date', startDate).lte('date', endDate);
+      }
+    }
+
+    // Apply pagination
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+
+    const { data, error, count } = await query
+      .order('date', { ascending: false })
+      .range(from, to);
+
+    if (error) throw error;
+
+    const totalCount = count || 0;
+    const hasMore = from + pageSize < totalCount;
+
+    return {
+      records: data || [],
+      totalCount,
+      hasMore,
+    };
+  },
+
+  /**
+   * Get the first attendance date for a user (to determine available years)
+   */
+  getFirstAttendanceDate: async (userId: string): Promise<string | null> => {
+    const { data, error } = await supabase
+      .from('attendance_records')
+      .select('date')
+      .eq('user_id', userId)
+      .order('date', { ascending: true })
+      .limit(1)
+      .single();
+
+    if (error && error.code !== 'PGRST116') throw error;
+    return data?.date || null;
+  },
+
+  /**
+   * Get weekly attendance trend for HR dashboard (last 7 days)
+   * Returns daily check-in counts for the organization
+   */
+  getWeeklyAttendanceTrend: async (organizationId: string): Promise<{
+    date: string;
+    dayLabel: string;
+    count: number;
+  }[]> => {
+    const today = new Date();
+    const result: { date: string; dayLabel: string; count: number }[] = [];
+
+    // Get the last 7 days
+    const dates: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const date = new Date(today);
+      date.setDate(today.getDate() - i);
+      dates.push(formatDateToISO(date));
+    }
+
+    // Get all currently employed employees for this organization
+    const { data: employmentData, error: employmentError } = await supabase
+      .from('employer_employee_history')
+      .select('employee_id')
+      .eq('organization_id', organizationId)
+      .is('left_at', null);
+
+    if (employmentError) throw employmentError;
+    const employeeIds = (employmentData || []).map(e => e.employee_id);
+
+    if (employeeIds.length === 0) {
+      // Return empty data for all days
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      return dates.map(date => ({
+        date,
+        dayLabel: dayNames[new Date(date).getDay()],
+        count: 0,
+      }));
+    }
+
+    // Get attendance records for the date range
+    const { data: attendanceData, error: attendanceError } = await supabase
+      .from('attendance_records')
+      .select('date, user_id')
+      .in('user_id', employeeIds)
+      .gte('date', dates[0])
+      .lte('date', dates[dates.length - 1])
+      .not('check_in_time', 'is', null);
+
+    if (attendanceError) throw attendanceError;
+
+    // Count attendance per day
+    const countByDate: Record<string, number> = {};
+    (attendanceData || []).forEach(record => {
+      countByDate[record.date] = (countByDate[record.date] || 0) + 1;
+    });
+
+    // Build result with day labels
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    for (const date of dates) {
+      const dayIndex = new Date(date).getDay();
+      result.push({
+        date,
+        dayLabel: dayNames[dayIndex],
+        count: countByDate[date] || 0,
+      });
+    }
+
+    return result;
   },
 };

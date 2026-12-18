@@ -7,7 +7,9 @@ import {
   TouchableWithoutFeedback,
   Animated,
   Dimensions,
+  Platform,
 } from "react-native";
+import { FullWindowOverlay } from "react-native-screens";
 import { Text } from "@/components/ui/Text";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import {
@@ -15,6 +17,7 @@ import {
   BorderRadius,
   Shadows,
   Spacing,
+  StatusColors,
 } from "@/constants/theme";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -48,27 +51,27 @@ const typeConfig: Record<
   success: {
     icon: "checkmark-circle",
     iconColor: Colors.success,
-    iconBg: "#D1FAE5",
+    iconBg: StatusColors.approved.background,
   },
   error: {
     icon: "close-circle",
     iconColor: Colors.error,
-    iconBg: "#FEE2E2",
+    iconBg: StatusColors.rejected.background,
   },
   warning: {
     icon: "warning",
     iconColor: Colors.warning,
-    iconBg: "#FEF3C7",
+    iconBg: StatusColors.pending.background,
   },
   info: {
     icon: "information-circle",
     iconColor: Colors.info,
-    iconBg: "#DBEAFE",
+    iconBg: "#DBEAFE", // Info background - using existing value as no StatusColors.info exists
   },
   confirm: {
     icon: "help-circle",
     iconColor: Colors.primary,
-    iconBg: "#FFEDD5",
+    iconBg: "#FFEDD5", // Confirm background - using existing value for primary tint
   },
 };
 
@@ -142,14 +145,7 @@ export default function AlertModal({
     }
   };
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
+  const content = (
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.overlay}>
           <TouchableWithoutFeedback>
@@ -190,6 +186,9 @@ export default function AlertModal({
                       style={buttonStyle.container}
                       onPress={() => handleButtonPress(button)}
                       activeOpacity={0.8}
+                      accessibilityLabel={button.text}
+                      accessibilityRole="button"
+                      accessibilityHint={button.style === 'destructive' ? 'This action cannot be undone' : undefined}
                     >
                       <Text style={buttonStyle.text}>{button.text}</Text>
                     </TouchableOpacity>
@@ -200,6 +199,30 @@ export default function AlertModal({
           </TouchableWithoutFeedback>
         </View>
       </TouchableWithoutFeedback>
+  );
+
+  // iOS: React Native Modals are always presented from the root view controller,
+  // so an alert Modal can't open while another Modal (e.g. a form) is on screen —
+  // UIKit refuses ("already presenting") and the app is left unresponsive.
+  // FullWindowOverlay draws in its own window above everything instead.
+  if (Platform.OS === "ios") {
+    if (!visible) return null;
+    return (
+      <FullWindowOverlay unstable_accessibilityContainerViewIsModal>
+        {content}
+      </FullWindowOverlay>
+    );
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      {content}
     </Modal>
   );
 }
@@ -314,9 +337,9 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   destructiveButton: {
-    backgroundColor: "#FEE2E2",
+    backgroundColor: StatusColors.rejected.background,
     borderWidth: 1,
-    borderColor: "#FCA5A5",
+    borderColor: StatusColors.rejected.border,
   },
   destructiveButtonText: {
     fontSize: 15,

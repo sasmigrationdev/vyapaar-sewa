@@ -1,4 +1,7 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
+// MUST be the first import: enables iOS WiFi SSID fetching before any other
+// NetInfo usage (WiFiConnectivityProvider fetches at startup). See the module docs.
+import '@/lib/config/netinfo.config';
+import { DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -15,17 +18,46 @@ import {
 } from '@expo-google-fonts/funnel-sans';
 import * as SplashScreen from 'expo-splash-screen';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+// Note: useColorScheme removed - forcing light theme for consistency
 import { QueryProvider } from '@/lib/providers/QueryProvider';
+import { AuthProvider } from '@/lib/providers/AuthProvider';
 import { useAuth } from '@/hooks/auth/useAuth';
 import { AlertProvider } from '@/hooks/useAlert';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { LocalAuthProvider, useLocalAuth, clearLocalAuthSettings } from '@/lib/providers/LocalAuthProvider';
+import { LocalAuthScreen } from '@/components/localAuth/LocalAuthScreen';
+import { WiFiConnectivityProvider } from '@/lib/providers/WiFiConnectivityProvider';
+import { installGlobalErrorHandler } from '@/lib/utils/crashGuard.utils';
+import { AppErrorBoundary } from '@/components/ui/AppErrorBoundary';
+
+// Keep uncaught JS errors from aborting the app in release builds
+installGlobalErrorHandler();
+
+// expo-router renders this instead of crashing when a screen throws during render
+export { AppErrorBoundary as ErrorBoundary };
 
 // Keep the splash screen visible while we load fonts
 SplashScreen.preventAutoHideAsync();
 
-function RootLayoutNav() {
-  const { session, user, loading } = useAuth();
+/**
+ * Local Auth Gate - Shows lock screen when app is locked
+ */
+function LocalAuthGate({ children }: { children: React.ReactNode }) {
+  const { isLocked, isEnabled } = useLocalAuth();
+
+  // Show lock screen if enabled and locked
+  if (isEnabled && isLocked) {
+    return <LocalAuthScreen />;
+  }
+
+  return <>{children}</>;
+}
+
+/**
+ * Main Navigation with Local Auth
+ */
+function RootLayoutNavWithAuth() {
+  const { session, user, loading, needsRoleSelection } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -48,19 +80,23 @@ function RootLayoutNav() {
     const inAuthGroup = segments[0] === 'auth';
     const inEmployeeGroup = segments[0] === '(employee)';
     const inHRGroup = segments[0] === '(hr)';
+    const inRoleSelection = segments[1] === 'select-role';
 
     // Redirect logic
     if (!session && !inAuthGroup) {
       // Not signed in, redirect to welcome
       router.replace('/auth/welcome');
-    } else if (session && inAuthGroup) {
-      // Signed in but on auth screen, redirect based on role
+    } else if (session && needsRoleSelection && !inRoleSelection) {
+      // User is authenticated but needs to select a role (new Google user)
+      router.replace('/auth/select-role');
+    } else if (session && !needsRoleSelection && inAuthGroup && !inRoleSelection) {
+      // Signed in with profile but on auth screen (not role selection), redirect based on role
       if (user?.role === 'hr' || user?.role === 'admin') {
         router.replace('/(hr)');
       } else {
         router.replace('/(employee)');
       }
-    } else if (session && user) {
+    } else if (session && user && !needsRoleSelection) {
       // Ensure user is in correct role group
       const isHR = user.role === 'hr' || user.role === 'admin';
       if (isHR && inEmployeeGroup) {
@@ -69,7 +105,7 @@ function RootLayoutNav() {
         router.replace('/(employee)');
       }
     }
-  }, [session, user, segments, loading]);
+  }, [session, user, segments, loading, needsRoleSelection]);
 
   if (loading) {
     return (
@@ -80,13 +116,33 @@ function RootLayoutNav() {
   }
 
   return (
-    <Stack>
-      <Stack.Screen name="auth" options={{ headerShown: false }} />
-      <Stack.Screen name="(employee)" options={{ headerShown: false }} />
-      <Stack.Screen name="(hr)" options={{ headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-    </Stack>
+    <LocalAuthGate>
+      <Stack>
+        <Stack.Screen name="auth" options={{ headerShown: false }} />
+        <Stack.Screen name="(employee)" options={{ headerShown: false }} />
+        <Stack.Screen name="(hr)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+      </Stack>
+    </LocalAuthGate>
+  );
+}
+
+/**
+ * Root Layout Nav with LocalAuthProvider and WiFiConnectivityProvider wrappers
+ */
+function RootLayoutNav() {
+  const { session, user } = useAuth();
+
+  return (
+    <LocalAuthProvider isAuthenticated={!!session}>
+      <WiFiConnectivityProvider
+        organizationId={user?.organization_id ?? undefined}
+        enabled={!!session}
+      >
+        <RootLayoutNavWithAuth />
+      </WiFiConnectivityProvider>
+    </LocalAuthProvider>
   );
 }
 
@@ -100,8 +156,6 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
   // Load Funnel Sans fonts
   const [fontsLoaded, fontError] = useFonts({
     FunnelSans_400Regular,
@@ -126,9 +180,12 @@ export default function RootLayout() {
   return (
     <QueryProvider>
       <AlertProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <RootLayoutNav />
-          <StatusBar style="auto" />
+        {/* Force light theme for consistency across iOS and Android */}
+        <ThemeProvider value={DefaultTheme}>
+          <AuthProvider>
+            <RootLayoutNav />
+          </AuthProvider>
+          <StatusBar style="dark" />
         </ThemeProvider>
       </AlertProvider>
     </QueryProvider>

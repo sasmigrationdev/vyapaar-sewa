@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useEffect } from 'react';
 import {
   View,
@@ -26,6 +27,7 @@ import {
   calculateMonthlyTotalHours,
   calculateHourlyRate,
 } from '@/lib/utils/workingDays.utils';
+import { FontFamily } from '@/constants/theme';
 
 interface EditEmployeeModalProps {
   visible: boolean;
@@ -79,7 +81,7 @@ export default function EditEmployeeModal({
         role: (employee.role || 'employee') as UserRole,
         department: employee.department || '',
         designation: employee.designation || '',
-        dateOfJoining: employee.date_of_joining || new Date().toISOString().split('T')[0],
+        dateOfJoining: employee.date_of_joining || formatDateToISO(new Date()),
         baseSalary: employee.base_salary ? String(employee.base_salary) : '',
         workingDays: (employee.working_days || DEFAULT_WORKING_DAYS) as WeekDay[],
         dailyWorkingHours: employee.daily_working_hours ? String(employee.daily_working_hours) : '8',
@@ -190,7 +192,7 @@ export default function EditEmployeeModal({
           changedBy: user.id,
           changeReason: salaryChangeReason.trim(),
           notes: salaryChangeNotes.trim() || undefined,
-          effectiveFrom: new Date().toISOString().split('T')[0], // Apply immediately (today)
+          effectiveFrom: formatDateToISO(new Date()), // Apply immediately (today)
         });
       } else {
         // No salary change, just close the modal
@@ -630,6 +632,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 15,
+    fontFamily: FontFamily.regular,
     color: '#0F172A',
   },
   textAreaWrapper: {
@@ -746,11 +749,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     marginTop: 8,
     gap: 8,
-    shadowColor: '#6366F1',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#6366F1',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+    }),
   },
   submitButtonDisabled: {
     opacity: 0.6,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,23 +7,25 @@ import {
   RefreshControl,
   ActivityIndicator,
   Modal,
+  Platform,
   TextInput,
   StatusBar,
   ScrollView,
 } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useAlert } from '@/hooks/useAlert';
 import { Stack } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '@/hooks/auth/useAuth';
-import { usePendingJoinRequests, useAllJoinRequests } from '@/hooks/queries/useEmployerRequests';
+import { useAllJoinRequests } from '@/hooks/queries/useEmployerRequests';
 import {
   useApproveJoinRequest,
   useRejectJoinRequest,
 } from '@/hooks/mutations/useEmployerMutations';
 import { EmployerEmployeeRequest } from '@/lib/types';
 import { formatDate, formatTime } from '@/lib/utils/date.utils';
-import { Colors, Typography, Spacing, BorderRadius } from '@/constants/theme';
+import { Colors, Typography, Spacing, BorderRadius, FontFamily } from '@/constants/theme';
 import { Text } from '@/components/ui/Text';
 
 type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -40,16 +42,21 @@ export default function JoinRequestsScreen() {
   const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
   const [reviewNotes, setReviewNotes] = useState('');
 
-  // Fetch requests based on filter
+  // Use a single hook to avoid conditional hook calls (violates Rules of Hooks)
+  // This approach always calls the same hook and uses filters parameter
+  // useMemo stabilizes the filter object to prevent React Compiler cache size issues
+  const statusFilterParam = useMemo(
+    () => (statusFilter === 'all' ? undefined : { status: statusFilter }),
+    [statusFilter]
+  );
+
   const {
     data: requests,
     isLoading,
     error: fetchError,
     refetch,
     isRefetching,
-  } = statusFilter === 'pending'
-    ? usePendingJoinRequests(organizationId)
-    : useAllJoinRequests(organizationId, statusFilter === 'all' ? undefined : { status: statusFilter });
+  } = useAllJoinRequests(organizationId, statusFilterParam);
 
   // Mutations
   const approveMutation = useApproveJoinRequest({
@@ -121,13 +128,13 @@ export default function JoinRequestsScreen() {
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'pending':
-        return 'clock-outline';
+        return 'time-outline';
       case 'approved':
         return 'checkmark-circle';
       case 'rejected':
         return 'close-circle';
       case 'cancelled':
-        return 'ban';
+        return 'close-circle-outline';
       default:
         return 'help-circle-outline';
     }
@@ -299,7 +306,7 @@ export default function JoinRequestsScreen() {
     );
   }
 
-  if (error) {
+  if (fetchError) {
     return (
       <View style={styles.container}>
         <StatusBar barStyle="light-content" />
@@ -318,7 +325,7 @@ export default function JoinRequestsScreen() {
           <MaterialCommunityIcons name="alert-circle-outline" size={64} color={Colors.error} />
           <Text style={styles.errorTitle}>Failed to Load</Text>
           <Text style={styles.errorText}>
-            {(error as any)?.message || 'Failed to load join requests'}
+            {fetchError?.message || 'Failed to load join requests'}
           </Text>
         </View>
       </View>
@@ -353,7 +360,7 @@ export default function JoinRequestsScreen() {
         }
       >
         {/* Filter Chips */}
-        <View style={styles.filtersContainer}>
+        <Animated.View entering={FadeInDown.delay(50).springify()} style={styles.filtersContainer}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -364,12 +371,16 @@ export default function JoinRequestsScreen() {
             {renderFilterButton('rejected', 'Rejected')}
             {renderFilterButton('all', 'All')}
           </ScrollView>
-        </View>
+        </Animated.View>
 
         {/* Requests List */}
         <View style={styles.requestsContainer}>
           {(requests as any)?.length > 0 ? (
-            (requests as any).map((item: any) => renderRequestCard({ item }))
+            (requests as any).map((item: any, index: number) => (
+              <Animated.View key={item.id} entering={FadeInDown.delay(100 + index * 80).springify()}>
+                {renderRequestCard({ item })}
+              </Animated.View>
+            ))
           ) : (
             renderEmptyState()
           )}
@@ -589,10 +600,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 3,
     borderColor: Colors.background,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+      },
+      android: { elevation: 2 },
+    }),
   },
   cardHeaderContent: {
     flex: 1,
@@ -699,10 +715,15 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.xl,
     backgroundColor: Colors.primary,
     gap: Spacing['sm'],
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+    }),
   },
   approveButtonText: {
     fontSize: Typography.fontSize.base,
@@ -804,6 +825,7 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.lg,
     padding: Spacing['md'],
     fontSize: Typography.fontSize.base,
+    fontFamily: FontFamily.regular,
     color: Colors.text,
     minHeight: 80,
     backgroundColor: Colors.background,

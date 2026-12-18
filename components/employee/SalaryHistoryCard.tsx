@@ -3,7 +3,7 @@ import { Text } from '@/components/ui/Text';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { useSalaryHistoryByUserId } from '@/hooks/queries/useSalaryHistory';
 import { formatCurrency } from '@/lib/utils/salary.utils';
-import { formatDate } from '@/lib/utils/date.utils';
+import { formatDateToISO, formatDate } from '@/lib/utils/date.utils';
 
 interface SalaryHistoryCardProps {
   userId: string;
@@ -30,7 +30,7 @@ export default function SalaryHistoryCard({ userId }: SalaryHistoryCardProps) {
     );
   }
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = formatDateToISO(new Date());
 
   return (
     <View style={styles.container}>
