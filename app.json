@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "VyapaarSeva",
+    "name": "Vyapaar Sewa",
     "slug": "vyapaar-seva",
     "version": "14.0.0",
     "orientation": "portrait",
@@ -9,9 +9,9 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.vyapaarseva.app",
-      "buildNumber": "19",
+      "buildNumber": "20",
       "infoPlist": {
         "NSFaceIDUsageDescription": "Vyapaar Sewa uses Face ID to secure your app and protect your data.",
         "NSLocationWhenInUseUsageDescription": "Vyapaar Sewa uses your location to verify you are connected to your office WiFi network when marking attendance.",

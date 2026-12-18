@@ -16,6 +16,7 @@ import { useHRPendingLeaveRequests } from "@/hooks/queries/useLeave";
 import { formatDate } from "@/lib/utils/date.utils";
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
+import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import { formatDistanceToNow } from "date-fns";
 import { useCallback, useState } from "react";
@@ -696,7 +697,9 @@ export default function HRProfileScreen() {
           entering={FadeInDown.delay(450).springify()}
           style={styles.footer}
         >
-          <Text style={styles.footerText}>Vyapaar Sewa v1.0.0</Text>
+          <Text style={styles.footerText}>
+            Vyapaar Sewa v{Constants.expoConfig?.version ?? ""}
+          </Text>
         </Animated.View>
       </ScrollView>
 

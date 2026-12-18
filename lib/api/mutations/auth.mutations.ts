@@ -4,6 +4,9 @@ import { employerMutations } from './employer.mutations';
 import { deviceMutations } from './device.mutations';
 import { extractSessionIdFromToken } from '@/lib/utils/device.utils';
 
+// Password reset emails open this page on the website, which lets the user set a new password.
+const PASSWORD_RESET_URL = 'https://vyapaarsewa.com/reset-password/';
+
 export const authMutations = {
   /**
    * Sign up with email and password (legacy - kept for backward compatibility)
@@ -174,7 +177,9 @@ export const authMutations = {
    * Reset password
    */
   resetPassword: async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: PASSWORD_RESET_URL,
+    });
     if (error) throw error;
   },
 
