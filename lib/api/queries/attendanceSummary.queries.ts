@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { AttendancePeriodSummary, OrganizationAttendanceSummary, YearFilter, MonthFilter } from '@/lib/types';
 
@@ -12,14 +13,14 @@ const getDateRange = (year: YearFilter, month: MonthFilter): { startDate: string
 
   if (month === 'all') {
     // Full year
-    const startDate = new Date(year, 0, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, 11, 31).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, 0, 1));
+    const endDate = formatDateToISO(new Date(year, 11, 31));
     return { startDate, endDate };
   }
 
   // Specific month
-  const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-  const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+  const startDate = formatDateToISO(new Date(year, month, 1));
+  const endDate = formatDateToISO(new Date(year, month + 1, 0));
   return { startDate, endDate };
 };
 

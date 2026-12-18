@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { SalaryStatus } from '@/lib/types';
 
@@ -85,7 +86,7 @@ export const salaryMutations = {
     }
     
     if (status === 'paid') {
-      updates.payment_date = new Date().toISOString().split('T')[0];
+      updates.payment_date = formatDateToISO(new Date());
     }
 
     const { data, error } = await supabase

@@ -9,7 +9,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useAuth } from '@/hooks/auth/useAuth';
 import { useLeaveRequests } from '@/hooks/queries/useLeave';
 import { useCreateLeaveRequest } from '@/hooks/mutations/useLeaveMutations';
-import { formatDate } from '@/lib/utils/date.utils';
+import { formatDateToISO, formatDate } from '@/lib/utils/date.utils';
 import { LeaveRequest, LeaveType } from '@/lib/types';
 import { Colors, Typography, Spacing, BorderRadius, Shadows, Gradients, StatusColors, FontFamily } from '@/constants/theme';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -73,7 +73,7 @@ export default function LeaveScreen() {
     setShowStartDatePicker(Platform.OS === 'ios');
     if (selectedDate) {
       setStartDate(selectedDate);
-      const formattedDate = selectedDate.toISOString().split('T')[0];
+      const formattedDate = formatDateToISO(selectedDate);
       setFormData({ ...formData, startDate: formattedDate });
     }
   };
@@ -82,7 +82,7 @@ export default function LeaveScreen() {
     setShowEndDatePicker(Platform.OS === 'ios');
     if (selectedDate) {
       setEndDate(selectedDate);
-      const formattedDate = selectedDate.toISOString().split('T')[0];
+      const formattedDate = formatDateToISO(selectedDate);
       setFormData({ ...formData, endDate: formattedDate });
     }
   };

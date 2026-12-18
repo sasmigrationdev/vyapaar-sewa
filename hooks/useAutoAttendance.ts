@@ -8,6 +8,7 @@
  * - Break protection: Does NOT auto check-out if employee is on an active break
  */
 
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { useWiFiConnectivity } from '@/lib/providers/WiFiConnectivityProvider';
@@ -306,7 +307,7 @@ export function useAutoAttendance({
   useEffect(() => {
     const checkDateChange = () => {
       const now = new Date();
-      const today = now.toISOString().split('T')[0];
+      const today = formatDateToISO(now);
       const storedDate = hasCheckedInToday.current ? today : null;
 
       // Reset if it's a new day

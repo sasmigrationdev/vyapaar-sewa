@@ -87,13 +87,14 @@
 // lib/api/queries/attendance.queries.ts
 import { supabase } from '@/lib/supabase/client';
 import { AttendanceRecord } from '@/lib/types';
+import { formatDateToISO } from '@/lib/utils/date.utils';
 
 export const attendanceQueries = {
   /**
    * Fetch today's attendance record for a user
    */
   getTodayAttendance: async (userId: string): Promise<AttendanceRecord | null> => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
 
     const { data, error } = await supabase
       .from('attendance_records')
@@ -130,8 +131,8 @@ export const attendanceQueries = {
    * Fetch monthly attendance summary
    */
   getMonthlyAttendanceSummary: async (userId: string, month: number, year: number) => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from('attendance_records')
@@ -178,13 +179,14 @@ export const attendanceQueries = {
 ```typescript
 // lib/api/mutations/attendance.mutations.ts
 import { supabase } from '@/lib/supabase/client';
+import { formatDateToISO } from '@/lib/utils/date.utils';
 
 export const attendanceMutations = {
   /**
    * Check in for today
    */
   checkIn: async (userId: string, notes?: string) => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
     const now = new Date().toISOString();
 
     const { data, error } = await supabase
@@ -552,6 +554,7 @@ export const useUpdateAttendance = (
 - Use type for unions and primitives
 - Export all types from `/lib/types/index.ts`
 - Generate database types from Supabase
+- For calendar dates (`YYYY-MM-DD`), always use `formatDateToISO()` / `getTodayDate()` from `@/lib/utils/date.utils`. Never use `date.toISOString().split('T')[0]`: it converts to UTC, so in IST local midnight becomes the previous day (the last day of the previous month shows up in the current month).
 
 ### 3. Error Handling
 ```typescript

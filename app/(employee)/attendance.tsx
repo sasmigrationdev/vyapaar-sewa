@@ -12,7 +12,7 @@ import { useAttendanceByYearMonth, useFirstAttendanceDate } from '@/hooks/querie
 import { useUserAttendanceSummary } from '@/hooks/queries/useAttendanceSummary';
 import { useMyOvertimeRequests } from '@/hooks/queries/useOvertimeRequests';
 import { useUserLeaveRequests } from '@/hooks/queries/useLeave';
-import { formatTime } from '@/lib/utils/date.utils';
+import { formatDateToISO, formatTime } from '@/lib/utils/date.utils';
 import { formatHours } from '@/lib/utils/attendance.utils';
 import { downloadAttendanceReport } from '@/lib/utils/attendanceSheet.utils';
 import { AttendanceRecord, YearFilter, MonthFilter } from '@/lib/types';
@@ -78,8 +78,8 @@ export default function AttendanceScreen() {
     }
     const year = selectedYear as number;
     const month = selectedMonth as number;
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
     return { startDate, endDate };
   }, [selectedYear, selectedMonth]);
 

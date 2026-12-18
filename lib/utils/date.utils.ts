@@ -17,7 +17,9 @@ const safeFormat = (
 };
 
 /**
- * Format date to YYYY-MM-DD
+ * Format date to YYYY-MM-DD using the device's LOCAL calendar date.
+ * Always use this (never `date.toISOString().split('T')[0]`): toISOString converts
+ * to UTC, which in IST (UTC+5:30) shifts local midnight to the previous day.
  */
 export const formatDateToISO = (date: Date): string => {
   return format(date, 'yyyy-MM-dd');

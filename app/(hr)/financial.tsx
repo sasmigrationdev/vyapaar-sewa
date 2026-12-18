@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useMemo } from 'react';
 import { View, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, StatusBar, RefreshControl, TextInput } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -73,8 +74,8 @@ export default function FinancialScreen() {
   const { data: recentTransactions, isLoading: loadingTransactions, refetch: refetchTransactions } = useTransactions(
     user?.organization_id || '',
     {
-      startDate: new Date(currentYear, currentMonth, 1).toISOString().split('T')[0],
-      endDate: new Date(currentYear, currentMonth + 1, 0).toISOString().split('T')[0],
+      startDate: formatDateToISO(new Date(currentYear, currentMonth, 1)),
+      endDate: formatDateToISO(new Date(currentYear, currentMonth + 1, 0)),
     },
     { enabled: !!user?.organization_id }
   );

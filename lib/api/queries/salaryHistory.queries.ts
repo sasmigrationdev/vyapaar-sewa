@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { SalaryHistory, SalaryHistoryWithUser } from '@/lib/types';
 
@@ -25,7 +26,7 @@ export const salaryHistoryQueries = {
    * Get pending salary changes (effective date in the future)
    */
   getPendingSalaryChanges: async (userId: string): Promise<SalaryHistory | null> => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
 
     const { data, error } = await supabase
       .from('salary_history')

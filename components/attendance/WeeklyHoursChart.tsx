@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from '@/components/ui/Text';
@@ -109,7 +110,7 @@ export default function WeeklyHoursChart({
     for (let i = 6; i >= 0; i--) {
       const date = new Date(today);
       date.setDate(date.getDate() - i);
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = formatDateToISO(date);
 
       const record = recordsMap.get(dateStr);
       const hours = record?.total_hours || 0;

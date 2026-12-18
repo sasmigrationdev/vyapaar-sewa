@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { AttendanceRecord, AttendanceWithUser, YearFilter, MonthFilter } from '@/lib/types';
 
@@ -47,8 +48,8 @@ export const attendanceQueries = {
    * Fetch monthly attendance summary
    */
   getMonthlyAttendanceSummary: async (userId: string, month: number, year: number) => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from('attendance_records')
@@ -224,12 +225,12 @@ export const attendanceQueries = {
     // Current month boundaries
     const currentYear = today.getFullYear();
     const currentMonth = today.getMonth();
-    const monthStart = new Date(currentYear, currentMonth, 1).toISOString().split('T')[0];
-    const monthEnd = new Date(currentYear, currentMonth + 1, 0).toISOString().split('T')[0];
+    const monthStart = formatDateToISO(new Date(currentYear, currentMonth, 1));
+    const monthEnd = formatDateToISO(new Date(currentYear, currentMonth + 1, 0));
 
     // Week boundaries
-    const weekStart = monday.toISOString().split('T')[0];
-    const weekEnd = sunday.toISOString().split('T')[0];
+    const weekStart = formatDateToISO(monday);
+    const weekEnd = formatDateToISO(sunday);
 
     // Use the later start date and earlier end date to get intersection
     const startDate = weekStart > monthStart ? weekStart : monthStart;
@@ -279,12 +280,12 @@ export const attendanceQueries = {
     // Current month boundaries
     const currentYear = today.getFullYear();
     const currentMonth = today.getMonth();
-    const monthStart = new Date(currentYear, currentMonth, 1).toISOString().split('T')[0];
-    const monthEnd = new Date(currentYear, currentMonth + 1, 0).toISOString().split('T')[0];
+    const monthStart = formatDateToISO(new Date(currentYear, currentMonth, 1));
+    const monthEnd = formatDateToISO(new Date(currentYear, currentMonth + 1, 0));
 
     // Week boundaries
-    const weekStart = monday.toISOString().split('T')[0];
-    const weekEnd = sunday.toISOString().split('T')[0];
+    const weekStart = formatDateToISO(monday);
+    const weekEnd = formatDateToISO(sunday);
 
     // Use the later start date and earlier end date to get intersection
     const startDate = weekStart > monthStart ? weekStart : monthStart;
@@ -486,13 +487,13 @@ export const attendanceQueries = {
     if (year !== 'all') {
       if (month !== 'all') {
         // Specific month
-        const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-        const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+        const startDate = formatDateToISO(new Date(year, month, 1));
+        const endDate = formatDateToISO(new Date(year, month + 1, 0));
         query = query.gte('date', startDate).lte('date', endDate);
       } else {
         // Full year
-        const startDate = new Date(year, 0, 1).toISOString().split('T')[0];
-        const endDate = new Date(year, 11, 31).toISOString().split('T')[0];
+        const startDate = formatDateToISO(new Date(year, 0, 1));
+        const endDate = formatDateToISO(new Date(year, 11, 31));
         query = query.gte('date', startDate).lte('date', endDate);
       }
     }
@@ -550,7 +551,7 @@ export const attendanceQueries = {
     for (let i = 6; i >= 0; i--) {
       const date = new Date(today);
       date.setDate(today.getDate() - i);
-      dates.push(date.toISOString().split('T')[0]);
+      dates.push(formatDateToISO(date));
     }
 
     // Get all currently employed employees for this organization

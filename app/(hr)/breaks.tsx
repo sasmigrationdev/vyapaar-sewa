@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useMemo } from "react";
 import {
   View,
@@ -54,7 +55,7 @@ export default function HRBreaksScreen() {
 
   const currentMonth = selectedDate.getMonth();
   const currentYear = selectedDate.getFullYear();
-  const dateString = selectedDate.toISOString().split("T")[0];
+  const dateString = formatDateToISO(selectedDate);
 
   // Memoize filter objects
   const organizationId = user?.organization_id || "";

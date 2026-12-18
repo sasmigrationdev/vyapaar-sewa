@@ -5,6 +5,8 @@
  * This bypasses the need for API routes which don't work in standalone builds.
  */
 
+import { formatDateToISO } from '@/lib/utils/date.utils';
+
 const GROQ_API_BASE_URL = 'https://api.groq.com/openai/v1';
 
 /**
@@ -155,7 +157,7 @@ Return ONLY valid JSON matching the schema.`;
     const userPrompt = `Extract transaction data from: "${text}"
 
 Available categories: ${categoriesText}
-Current date: ${new Date().toISOString().split('T')[0]}
+Current date: ${formatDateToISO(new Date())}
 
 Return valid JSON only.`;
 

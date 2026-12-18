@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { LeaveRequest, LeaveRequestWithUser } from '@/lib/types';
 
@@ -20,7 +21,7 @@ export const leaveQueries = {
    * Get upcoming leave requests for a user
    */
   getUpcomingLeaves: async (userId: string): Promise<LeaveRequest[]> => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
 
     const { data, error } = await supabase
       .from('leave_requests')
@@ -52,8 +53,8 @@ export const leaveQueries = {
    * Get leave balance for a user (simplified - can be enhanced)
    */
   getLeaveBalance: async (userId: string, year: number) => {
-    const startDate = new Date(year, 0, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, 11, 31).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, 0, 1));
+    const endDate = formatDateToISO(new Date(year, 11, 31));
 
     const { data, error } = await supabase
       .from('leave_requests')

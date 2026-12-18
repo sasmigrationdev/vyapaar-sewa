@@ -1,3 +1,5 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
+import { parseISO } from 'date-fns';
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet, TouchableOpacity, Animated as RNAnimated } from 'react-native';
 import { Text } from '@/components/ui/Text';
@@ -215,10 +217,13 @@ export default function AttendanceCalendarView({
     leaves
       .filter(l => l.status === 'approved')
       .forEach(leave => {
-        const start = new Date(leave.start_date);
-        const end = new Date(leave.end_date);
+        // parseISO reads 'YYYY-MM-DD' as local midnight (new Date() would read it as UTC)
+        if (!leave.start_date || !leave.end_date) return;
+        const start = parseISO(leave.start_date);
+        const end = parseISO(leave.end_date);
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) return;
         for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-          set.add(d.toISOString().split('T')[0]);
+          set.add(formatDateToISO(d));
         }
       });
     return set;
@@ -254,7 +259,7 @@ export default function AttendanceCalendarView({
       const date = new Date(year, month, day);
       date.setHours(0, 0, 0, 0);
 
-      const dateStr = date.toISOString().split('T')[0];
+      const dateStr = formatDateToISO(date);
       const dayOfWeek = date.getDay();
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
       const isToday = date.getTime() === today.getTime();

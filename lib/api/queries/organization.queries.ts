@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { Organization, User } from '@/lib/types';
 
@@ -86,7 +87,7 @@ export const organizationQueries = {
     const employeeCount = employees?.filter(e => e.role === 'employee').length || 0;
 
     // Get today's attendance
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
     const { data: todayAttendance, error: attError } = await supabase
       .from('attendance_records')
       .select('id, user_id')

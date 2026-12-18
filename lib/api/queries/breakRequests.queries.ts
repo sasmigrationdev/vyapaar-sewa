@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 import { BreakRequest } from '@/lib/types';
 
@@ -35,7 +36,7 @@ export const breakRequestQueries = {
    * Get today's break for a user (all statuses)
    */
   getTodayBreaks: async (userId: string): Promise<BreakRequest[]> => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatDateToISO(new Date());
 
     const { data, error } = await supabase
       .from('break_requests')
@@ -340,8 +341,8 @@ export const breakRequestQueries = {
     month: number,
     year: number
   ): Promise<BreakRequest[]> => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from('break_requests')
@@ -367,8 +368,8 @@ export const breakRequestQueries = {
     year: number,
     organizationId?: string
   ): Promise<BreakRequest[]> => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     // Get user IDs if filtering by organization
     let userIds: string[] | undefined;
@@ -460,8 +461,8 @@ export const breakRequestQueries = {
     rejectedBreaks: number;
     totalBreakMinutes: number;
   }> => {
-    const startDate = new Date(year, month, 1).toISOString().split('T')[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split('T')[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from('break_requests')

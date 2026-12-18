@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from '@/lib/supabase/client';
 
 export const organizationMutations = {
@@ -37,7 +38,7 @@ export const organizationMutations = {
         department: params.department,
         designation: params.designation,
         role: params.role || 'employee',
-        dateOfJoining: params.dateOfJoining || new Date().toISOString().split('T')[0],
+        dateOfJoining: params.dateOfJoining || formatDateToISO(new Date()),
         organizationId: params.organizationId,
         baseSalary: params.baseSalary,
         workingDays: params.workingDays,

@@ -21,7 +21,7 @@ import { useHRAddManualBreak } from '@/hooks/mutations/useBreakRequestMutations'
 import { useBreaksByDate } from '@/hooks/queries/useBreakRequests';
 import TimePicker from '@/components/ui/TimePicker';
 import DatePicker from '@/components/ui/DatePicker';
-import { formatDate } from '@/lib/utils/date.utils';
+import { formatDateToISO, formatDate } from '@/lib/utils/date.utils';
 import { AttendanceBreak } from '@/lib/types';
 import { FontFamily } from '@/constants/theme';
 
@@ -45,7 +45,7 @@ export default function AddBreakForEmployeeModal({
   const [selectedDateString, setSelectedDateString] = useState<string>(() => {
     // Always default to today's date (latest date)
     const date = new Date();
-    return date.toISOString().split('T')[0];
+    return formatDateToISO(date);
   });
   const [breakStartTime, setBreakStartTime] = useState('');
   const [breakEndTime, setBreakEndTime] = useState('');
@@ -121,7 +121,7 @@ export default function AddBreakForEmployeeModal({
   useEffect(() => {
     if (visible) {
       // Reset to today's date when modal opens
-      setSelectedDateString(new Date().toISOString().split('T')[0]);
+      setSelectedDateString(formatDateToISO(new Date()));
     }
   }, [visible]);
 

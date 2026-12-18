@@ -8,6 +8,7 @@
  *
  * Same functionality, better UX.
  */
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import BankAccountForm from '@/components/employee/BankAccountForm';
 import WorkingDaysSelector from '@/components/employee/WorkingDaysSelector';
 import DatePicker from '@/components/ui/DatePicker';
@@ -61,7 +62,7 @@ export default function AddEmployeeScreen() {
     role: 'employee' as UserRole,
     department: '',
     designation: '',
-    dateOfJoining: new Date().toISOString().split('T')[0],
+    dateOfJoining: formatDateToISO(new Date()),
     baseSalary: '',
     workingDays: DEFAULT_WORKING_DAYS as WeekDay[],
     dailyWorkingHours: '8',

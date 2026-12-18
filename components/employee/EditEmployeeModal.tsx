@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { useState, useEffect } from 'react';
 import {
   View,
@@ -80,7 +81,7 @@ export default function EditEmployeeModal({
         role: (employee.role || 'employee') as UserRole,
         department: employee.department || '',
         designation: employee.designation || '',
-        dateOfJoining: employee.date_of_joining || new Date().toISOString().split('T')[0],
+        dateOfJoining: employee.date_of_joining || formatDateToISO(new Date()),
         baseSalary: employee.base_salary ? String(employee.base_salary) : '',
         workingDays: (employee.working_days || DEFAULT_WORKING_DAYS) as WeekDay[],
         dailyWorkingHours: employee.daily_working_hours ? String(employee.daily_working_hours) : '8',
@@ -191,7 +192,7 @@ export default function EditEmployeeModal({
           changedBy: user.id,
           changeReason: salaryChangeReason.trim(),
           notes: salaryChangeNotes.trim() || undefined,
-          effectiveFrom: new Date().toISOString().split('T')[0], // Apply immediately (today)
+          effectiveFrom: formatDateToISO(new Date()), // Apply immediately (today)
         });
       } else {
         // No salary change, just close the modal

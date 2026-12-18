@@ -1,3 +1,4 @@
+import { formatDateToISO } from '@/lib/utils/date.utils';
 import { supabase } from "@/lib/supabase/client";
 import {
   FinancialCategory,
@@ -96,8 +97,8 @@ export const financialQueries = {
     month: number,
     year: number
   ) => {
-    const startDate = new Date(year, month, 1).toISOString().split("T")[0];
-    const endDate = new Date(year, month + 1, 0).toISOString().split("T")[0];
+    const startDate = formatDateToISO(new Date(year, month, 1));
+    const endDate = formatDateToISO(new Date(year, month + 1, 0));
 
     const { data, error } = await supabase
       .from("financial_transactions")
